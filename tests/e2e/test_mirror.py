@@ -575,3 +575,17 @@ def test_the_speed_limit_holds_over_several_files_and_can_be_lifted(mirror: Mirr
     mirror.settle()
     assert mirror.disk("acme/slow") == files
     assert time.monotonic() - began < 8
+
+
+def test_the_log_tells_what_happened(mirror: Mirror, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    mirror.add(REPO)
+    mirror.sync()
+    for text in (
+        f"{REPO}: Added.", "queued. Files:", "went from queued to downloading",
+        f"{REPO}: downloading model-Q4_K_M.gguf", "model-Q4_K_M.gguf is complete and verified",
+        f"{REPO}: checked. Nothing changed at the source. State: ok", "(sync) finished",
+    ):  # fmt: skip
+        assert text in caplog.text, text
+    # Download addresses are signed.
+    assert "http://" not in caplog.text

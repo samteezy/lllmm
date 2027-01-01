@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import logging
+import os
+import platform
 import signal
 import socket
 import threading
+import time
 from types import FrameType
 
 from waitress import wasyncore
 from waitress.server import create_server
 
+from lllmm import __version__, logs
 from lllmm.api.security import MAX_BODY
 from lllmm.config import Config
 from lllmm.container import Container, build
@@ -78,8 +82,17 @@ class ShareServer:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logs.configure()
     config = Config.from_env()
+    log.info(
+        "LLLMM %s on Python %s, as user ID %d, group ID %d. Time zone: %s",
+        __version__, platform.python_version(), os.getuid(), os.getgid(), time.strftime("%Z"),
+    )  # fmt: skip
+    log.info(
+        "Config: %s. Models: %s. Password: %s. Token from the environment: %s. Extra host names: %s",
+        config.config_dir, config.share, "on" if config.password else "off",
+        "yes" if config.hf_token else "no", ", ".join(config.hosts) or "none",
+    )  # fmt: skip
     config.config_dir.mkdir(parents=True, exist_ok=True)
     container = build(config)
     server = create_server(
@@ -108,6 +121,7 @@ def main() -> None:
         log.info("Stopping")
         share.stop()
         container.stop()
+        log.info("Stopped")
 
 
 if __name__ == "__main__":

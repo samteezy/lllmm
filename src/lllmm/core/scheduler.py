@@ -196,11 +196,19 @@ class Scheduler:
             failed = self._syncer.sync_models(ids, ctx)
             if failed:
                 self._unchecked[name] = (due, tries + 1, failed)
+                log.warning(
+                    "Scheduled check: models that could not be checked: %d. Next try in about %d minutes",
+                    len(failed), self._wait_of(name) / 60,
+                )  # fmt: skip
                 return
             self._unchecked.pop(name, None)
             self._done(key, schedule, due)
 
         self._submitted[name] = moment
+        log.info(
+            "Scheduled check of %s priority models is due. Models to check: %d",
+            "high" if high else "normal and low", len(ids),
+        )
         self._jobs.submit(JobKind.SYNC, work, dedupe_key=f"sync:schedule:{name}")
 
     def _done(self, key: str, schedule: Any, day: date) -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
@@ -15,8 +16,9 @@ RULES = SelectionRules(
     wanted=(("UD-Q4_K_M", "Q4_K_M"), ("Q8_0",)),
     mmproj=("F16", "BF16", "Q8_0"),
     draft=("Q8_0", "BF16", "F16"),
+    engram=("Q8_0", "BF16"),
 )
-MODEL_FILES = (Category.WEIGHTS, Category.MMPROJ, Category.DRAFT, Category.LORA)
+MODEL_FILES = (Category.WEIGHTS, Category.MMPROJ, Category.DRAFT, Category.ENGRAM, Category.LORA)
 
 
 def parts(pattern: str, count: int) -> list[str]:
@@ -123,6 +125,12 @@ EXPECTED: dict[str, tuple[list[str], int, str | None]] = {
         13923430821,
         None,
     ),
+    "unsloth/DeepSeek-V4.1-Flash-1214-GGUF": (
+        parts("Q8_0/DeepSeek-V4.1-Flash-1214-Q8_0-{}.gguf", 9)
+        + ["dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf", "mmproj-F16.gguf"],
+        523468893693,
+        None,
+    ),
     "unsloth/Qwen3-Coder-Next-GGUF": (
         ["Qwen3-Coder-Next-UD-Q4_K_M.gguf"]
         + parts("Q8_0/Qwen3-Coder-Next-Q8_0-{}.gguf", 3),
@@ -216,16 +224,86 @@ def test_problem_texts_say_what_there_is() -> None:
     assert problem and "SelfForge-35B-Gen6" in problem.text and "Choose which" in problem.text
 
 
+def files_of(*paths: str, size: int = 1000) -> list[ClassifiedFile]:
+    return classify([RemoteFile(p, size, FileHash(HashAlgo.SHA256, "0" * 64)) for p in paths])
+
+
 def test_an_incomplete_set_is_reported() -> None:
-    rules = replace(RULES, wanted=(("q4_k_s",),))
-    chosen = recorded("ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF", rules)
-    assert "Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00001-of-00002.gguf" in chosen.selected
+    chosen = select(files_of("m-Q4_K_S-00001-of-00002.gguf"), replace(RULES, wanted=(("q4_k_s",),)))
+    assert chosen.selected == {"m-Q4_K_S-00001-of-00002.gguf"}
     assert chosen.problem and chosen.problem.code == "parts_missing_upstream"
     assert "Q4_K_S" in chosen.problem.text and "part 2 of 2" in chosen.problem.text
 
 
-def files_of(*paths: str, size: int = 1000) -> list[ClassifiedFile]:
-    return classify([RemoteFile(p, size, FileHash(HashAlgo.SHA256, "0" * 64)) for p in paths])
+QWEN = "unsloth/Qwen4-35B-A3B-GGUF"
+DEEPSEEK = "unsloth/DeepSeek-V4.1-Flash-1214-GGUF"
+ISTA = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+
+
+def tables(repo: str, quants: str, **changes: Any) -> list[str]:
+    """Quants of the separate tables that are selected along with these model quants."""
+    rules = replace(RULES, wanted=tuple((q,) for q in quants.split()), **changes)
+    chosen = recorded(repo, rules).selected
+    return [
+        f.quant or "" for f in classify(listings.files(repo))
+        if f.category is Category.ENGRAM and f.file.path in chosen
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("repo", "quants", "preference", "expected"),
+    [
+        (QWEN, "UD-Q4_K_XL", "Q8_0 BF16", ["Q8_0"]),
+        (QWEN, "UD-Q4_K_XL", "BF16 Q8_0", ["BF16"]),
+        (QWEN, "UD-Q4_K_XL", "Q6_K BF16", ["BF16"]),
+        # The same table, or a better one, is inside a quant that is kept.
+        (QWEN, "UD-Q4_K_XL", "IQ4_NL", []),
+        (QWEN, "UD-Q6_K_XL", "Q8_0", []),
+        (QWEN, "BF16", "Q8_0", []),
+        (QWEN, "UD-Q4_K_XL UD-Q6_K", "Q8_0", []),
+        (QWEN, "UD-Q6_K_XL", "BF16", ["BF16"]),
+        (DEEPSEEK, "UD-Q4_K_XL", "Q8_0 BF16", []),
+        (DEEPSEEK, "UD-IQ1_S", "Q8_0 BF16", ["Q8_0"]),
+        (DEEPSEEK, "UD-Q4_K_XL", "BF16", ["BF16"]),
+        # MXFP8 is a little smaller than Q8_0, and llama.cpp cannot load it.
+        (DEEPSEEK, "UD-Q8_K_XL", "Q8_0", ["Q8_0"]),
+        # No match means none, as does an empty list.
+        (QWEN, "UD-Q4_K_XL", "Q6_K", []),
+        (QWEN, "UD-Q4_K_XL", "", []),
+        # Without a model file there is no use for a table.
+        (QWEN, "Q1_NONE", "Q8_0", []),
+        # These quants have no table of their own, so they always get one.
+        (ISTA, "Q4_K_S", "Q8_0 BF16", ["Q8_0"]),
+        (ISTA, "Q4_K_S", "", ["BF16"]),
+        (ISTA, "Q4_K_S", "Q6_K", ["BF16"]),
+    ],
+)
+def test_which_engram_table_is_added(repo: str, quants: str, preference: str, expected: list[str]) -> None:
+    assert tables(repo, quants, engram=tuple(preference.split())) == expected
+
+
+def test_a_model_with_its_table_apart_is_complete() -> None:
+    chosen = recorded(ISTA, replace(RULES, wanted=(("Q4_K_S",),)))
+    assert chosen.problem is None
+
+
+def test_choices_and_blocks_beat_the_engram_preference() -> None:
+    table = "engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file"
+    bundled = "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf"
+    assert tables(QWEN, "UD-Q4_K_XL", blocked=("engram/*",)) == []
+    assert tables(QWEN, "UD-Q4_K_XL", overrides={table: False}) == []
+    assert tables(QWEN, "UD-Q6_K", overrides={table: True}) == ["Q8_0"]
+    # A quant whose own table is blocked or unticked needs the separate one.
+    assert tables(QWEN, "UD-Q6_K", blocked=(bundled,)) == ["Q8_0"]
+    assert tables(QWEN, "UD-Q6_K", overrides={bundled: False}) == ["Q8_0"]
+
+
+def test_the_engram_companion_and_what_replaces_it() -> None:
+    chosen = recorded(QWEN)
+    assert "engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file" in chosen.companions
+    assert {path.split("/")[0] for path in chosen.has_engram} == {
+        "BF16", "Q8_0", "UD-Q6_K", "UD-Q6_K_XL", "UD-Q8_K_XL",
+    }  # fmt: skip
 
 
 def test_block_list_beats_choices_which_beat_rules() -> None:

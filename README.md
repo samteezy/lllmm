@@ -34,6 +34,21 @@ You can change both schedules, or press "Sync now". A check missed while the NAS
 the next start, and models that could not be checked are tried again soon. Only files that changed
 are downloaded. The old file is replaced only after the new one is complete and its hash is correct.
 
+## Engram files
+
+Some models have a large n-gram lookup table, called an engram. Repos offer it in several precisions,
+in a folder such as `engram/` or `ngram/`. Most also put a copy inside each quant, often a smaller one.
+
+LLLMM adds one separate engram file, by default Q8_0, or BF16 if there is no Q8_0. You can change the
+order in Settings. It adds none if a quant you keep already holds a table of the same size or larger.
+The quant's own table is also kept, so that the quant still loads without the separate file.
+
+These files take 10 to 400 GB. To skip them, set every Engram choice to None. If the quants in a repo
+have no table of their own, one is downloaded anyway, because they do not load without it.
+
+LLLMM only downloads the file. To use it, pass it to llama.cpp with `--ple`, or follow the README in
+the repo's engram folder.
+
 ## When something disappears or changes
 
 | What happened | What LLLMM does |
@@ -180,6 +195,19 @@ cd /volume1/docker/lllmm
 sudo docker compose pull
 sudo docker compose up -d
 ```
+
+## Logs
+
+The container log (Container Manager > Container > lllmm > Log, or `docker logs lllmm`) shows:
+
+- the version, folders and user at startup, and why syncs and downloads are on hold, if they are
+- every entry of the Activity page
+- each job, model check, download and retry, with the technical reason when one fails
+- each change made through the web page or the API, and refused or failed requests
+- the full details of unexpected errors
+
+Times use `TZ`. Tokens, passwords and download addresses are not logged. Model names, file names
+and the IP addresses of clients are, so look through a log before you post it.
 
 ## Permission errors
 

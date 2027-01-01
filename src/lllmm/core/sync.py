@@ -48,6 +48,7 @@ from lllmm.interfaces import (
     Storage,
     UnitRequest,
 )
+from lllmm.logs import cause
 from lllmm.services.activity import record
 from lllmm.services.downloads import ControllableQueue
 from lllmm.services.settings import Settings
@@ -57,7 +58,7 @@ log = logging.getLogger(__name__)
 _OPEN = "status NOT IN ('done', 'cancelled')"
 _PRIORITY = "CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END"
 _PART = re.compile(r"(-\d{3,6}-of-\d{3,6}\.\w+|\.gguf\.part\d+of\d+|\.gguf-split-[a-z]|\.\w+)$", re.I)
-_DRAFT_KINDS = ("mtp", "dflash", "eagle3")
+_DRAFT_KINDS = ("mtp", "dflash", "dspark", "eagle3")
 _RETRY_SWAP = 1.0
 _HASH_LATER = 64 * 1024 * 1024
 """Files larger than this are not hashed while a request waits."""
@@ -411,6 +412,12 @@ class ModelSyncer:
             except ProviderError as error:
                 self._error(model_id, f"Could not check for changes. {error.message}")
                 changed = None
+        row = self._db.one("SELECT repo_id, upstream_state FROM models WHERE id = ?", (model_id,))
+        if row is not None and changed is not None:
+            log.info(
+                "%s: checked. %s at the source. State: %s",
+                row["repo_id"], "Something changed" if changed else "Nothing changed", row["upstream_state"],
+            )  # fmt: skip
         self._check_local(model_id, cancelled=ctx.cancelled)
         self.plan(model_id)
         return changed
@@ -537,6 +544,7 @@ class ModelSyncer:
             raise
         except (LllmmError, OSError) as error:
             why = error.message if isinstance(error, LllmmError) else str(error.strerror)
+            log.warning("Could not rename the folder of %s to %s. %s%s", old, new, error, cause(error))
             self._error(model_id, f"The repo was renamed to {new}, but the folder could not follow. {why}")
             return False
         return True
@@ -932,7 +940,10 @@ def _rank(group: list[Any], wanted: list[list[str]]) -> int:
     if Category.WEIGHTS in categories:
         quant = next((r["quant"] for r in group if r["category"] == Category.WEIGHTS), None)
         return 10 + next((i for i, slot in enumerate(wanted) if quant in slot), len(wanted))
-    for category, rank in ((Category.SMALL, 0), (Category.MMPROJ, 100), (Category.DRAFT, 200), (Category.LORA, 300)):
+    for category, rank in (
+        (Category.SMALL, 0), (Category.MMPROJ, 100), (Category.DRAFT, 200), (Category.ENGRAM, 250),
+        (Category.LORA, 300),
+    ):  # fmt: skip
         if category in categories:
             return rank
     return 400
@@ -963,6 +974,8 @@ def _label(key: str, group: list[Any]) -> tuple[str, str]:
             kind = next((p for p in places if p in _DRAFT_KINDS), None)
             text = f"Draft {quant or ''}".strip()
             return f"{text} ({kind})" if kind else text, apart
+        case Category.ENGRAM:
+            return f"Engram {quant or ''}".strip(), apart
         case Category.LORA:
             return "LoRA adapter", folder or stem
         case Category.IMATRIX:

@@ -7,7 +7,7 @@ from collections.abc import Callable
 
 from flask import Flask
 
-from lllmm.api import routes, security
+from lllmm.api import requests, routes, security
 from lllmm.api.errors import register_errors
 from lllmm.api.validator import Contract
 from lllmm.container import Container
@@ -22,6 +22,7 @@ def create_app(container: Container, *, clock: Callable[[], float] = time.monoto
     app.config["PROVIDE_AUTOMATIC_OPTIONS"] = False
     contract = Contract.load()
     register_errors(app)
+    requests.register(app)
     auth = security.protect(
         app,
         container.db,

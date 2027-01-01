@@ -68,6 +68,8 @@ class SelectionRules:
     """Fallback lists of quant labels. One quant is chosen per list."""
     mmproj: tuple[str, ...]
     draft: tuple[str, ...]
+    engram: tuple[str, ...] = ()
+    """Unlike the two above, no match means no file: these can be larger than the model."""
     include_loras: bool = True
     overrides: dict[str, bool] = field(default_factory=dict[str, bool])
     """Path to the user's explicit choice. Beats every rule except the block list."""
@@ -87,7 +89,10 @@ class Selection:
     problem: Reason | None = None
     """Set when the user has to choose, for example because no wanted quant exists."""
     companions: frozenset[str] = frozenset()
-    """Projectors and drafts that are selected with any model file, whether or not there is one now."""
+    """Projectors, drafts and engram tables that are selected with any model file, whether or not
+    there is one now."""
+    has_engram: frozenset[str] = frozenset()
+    """Model files that hold a table as good as the engram companion, which is then not selected."""
 
 
 class Classifier(Protocol):

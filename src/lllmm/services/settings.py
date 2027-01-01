@@ -20,6 +20,7 @@ DEFAULTS: dict[str, Any] = {
     "default_quants": [],
     "mmproj_preference": ["F16", "BF16", "Q8_0"],
     "draft_preference": ["Q8_0", "BF16", "F16"],
+    "engram_preference": ["Q8_0", "BF16"],
     "include_loras": True,
     "schedule_high": {"every": "day", "weekday": 0, "time": "03:00"},
     "schedule_normal": {"every": "week", "weekday": 6, "time": "03:00"},
@@ -67,7 +68,7 @@ class Settings:
         new: dict[str, Any] = dict(patch)
         if "default_quants" in new:
             new["default_quants"] = [_upper(slot) for slot in new["default_quants"]]
-        for key in ("mmproj_preference", "draft_preference"):
+        for key in ("mmproj_preference", "draft_preference", "engram_preference"):
             if key in new:
                 new[key] = _upper(new[key])
         window = new.get("speed_window")
