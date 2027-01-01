@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Any
@@ -36,8 +37,11 @@ from lllmm.domain import (
     UpstreamState,
 )
 from lllmm.interfaces import DownloadQueue, JobContext, Jobs, LocalFile, Provider, Space, Storage
+from lllmm.logs import technical
 from lllmm.services.activity import record
 from lllmm.services.settings import Settings
+
+log = logging.getLogger(__name__)
 
 _SORT = {
     "repo_id": "m.repo_id COLLATE NOCASE",
@@ -244,6 +248,7 @@ class Models:
             "ref": ref, "repo_id": None, "kind": None, "already_added": False, "gated": False,
             "base_models": [], "problem": None, "selected_bytes": 0, "quants": [], "files": [],
         }  # fmt: skip
+        repo_id: str | None = None
         try:
             provider, repo_id = self._parse(ref)
             wait = self._gate.remaining(provider.name)
@@ -258,6 +263,9 @@ class Models:
                 self._gate.pause(provider.name, error.retry_after)
                 raise
         except LllmmError as error:
+            # A name that could not be read is not logged: it may be a token pasted by mistake.
+            if repo_id is not None:
+                log.warning("Preview of %s failed. %s", repo_id, error.message)
             item["problem"] = {"code": error.code, "text": error.message}
             return item
         files = classify.classify(listing)
@@ -400,7 +408,8 @@ class Models:
                             continue
                         freed += self._storage.delete(provider, repo, [row["path"]])
                         deleted += there
-                    except (InvalidInput, Conflict, OSError):
+                    except (InvalidInput, Conflict, OSError) as error:
+                        log.warning("%s: could not delete %s: %s", repo, row["path"], technical(error))
                         kept += 1
             with self._db.tx():
                 record(

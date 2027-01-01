@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -9,6 +10,8 @@ from collections.abc import Callable
 from lllmm.db import Database
 from lllmm.domain import Reason
 from lllmm.interfaces import Storage
+
+log = logging.getLogger(__name__)
 
 RESCAN_NEEDED = "rescan_needed"
 """Setting: true from a folder change until the rescan that follows it has finished."""
@@ -38,7 +41,11 @@ class ProviderGate:
 
     def pause(self, provider: str, seconds: float) -> None:
         with self._lock:
-            until = self._clock() + max(seconds, 1.0)
+            moment = self._clock()
+            until = moment + max(seconds, 1.0)
+            # Several requests are refused together. One line says it.
+            if self._until.get(provider, 0.0) <= moment:
+                log.warning("%s asked to slow down. Waiting %d seconds", provider, until - moment)
             self._until[provider] = max(until, self._until.get(provider, 0.0))
 
     def remaining(self, provider: str) -> float:

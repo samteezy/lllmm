@@ -48,6 +48,7 @@ from lllmm.interfaces import (
     Storage,
     UnitRequest,
 )
+from lllmm.logs import cause
 from lllmm.services.activity import record
 from lllmm.services.downloads import ControllableQueue
 from lllmm.services.settings import Settings
@@ -411,6 +412,12 @@ class ModelSyncer:
             except ProviderError as error:
                 self._error(model_id, f"Could not check for changes. {error.message}")
                 changed = None
+        row = self._db.one("SELECT repo_id, upstream_state FROM models WHERE id = ?", (model_id,))
+        if row is not None and changed is not None:
+            log.info(
+                "%s: checked. %s at the source. State: %s",
+                row["repo_id"], "Something changed" if changed else "Nothing changed", row["upstream_state"],
+            )  # fmt: skip
         self._check_local(model_id, cancelled=ctx.cancelled)
         self.plan(model_id)
         return changed
@@ -537,6 +544,7 @@ class ModelSyncer:
             raise
         except (LllmmError, OSError) as error:
             why = error.message if isinstance(error, LllmmError) else str(error.strerror)
+            log.warning("Could not rename the folder of %s to %s. %s%s", old, new, error, cause(error))
             self._error(model_id, f"The repo was renamed to {new}, but the folder could not follow. {why}")
             return False
         return True

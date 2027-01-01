@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from lllmm import dto
 from lllmm.db import Database, now
 from lllmm.domain import ActivityKind, Level
 
+log = logging.getLogger(__name__)
+
 KEEP = 20_000
+_LEVELS = {Level.INFO: logging.INFO, Level.WARNING: logging.WARNING, Level.ERROR: logging.ERROR}
 
 
 def record(
@@ -20,7 +24,7 @@ def record(
     model_id: int | None = None,
     repo_id: str | None = None,
 ) -> None:
-    """Add an entry. Never put tokens, signed URLs or full exception texts in the message."""
+    """Add an entry, also to the container log. Never put tokens, signed URLs or full exception texts in the message."""
     with db.tx():
         if model_id is not None and repo_id is None:
             repo_id = db.scalar("SELECT repo_id FROM models WHERE id = ?", (model_id,))
@@ -29,6 +33,7 @@ def record(
             (now(), kind, level, model_id, repo_id, message),
         )
         db.execute("DELETE FROM activity WHERE id <= ?", (entry - KEEP,))
+    log.log(_LEVELS[level], "%s%s", f"{repo_id}: " if repo_id else "", message)
 
 
 class ActivityLog:

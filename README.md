@@ -130,6 +130,19 @@ sudo docker compose pull
 sudo docker compose up -d
 ```
 
+## Logs
+
+The container log (Container Manager > Container > lllmm > Log, or `docker logs lllmm`) shows:
+
+- the version, folders and user at startup, and why syncs and downloads are on hold, if they are
+- every entry of the Activity page
+- each job, model check, download and retry, with the technical reason when one fails
+- each change made through the web page or the API, and refused or failed requests
+- the full details of unexpected errors
+
+Times use `TZ`. Tokens, passwords and download addresses are not logged. Model names, file names
+and the IP addresses of clients are, so look through a log before you post it.
+
 ## Permission errors
 
 LLLMM runs as the user who owns the models folder, so normally there is nothing to set. If root owns

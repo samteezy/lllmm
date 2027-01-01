@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Mapping
 
@@ -12,8 +13,11 @@ from lllmm.core.sync import ModelSyncer
 from lllmm.db import Database
 from lllmm.domain import ActivityKind, Conflict, InvalidInput, JobKind, NotFound, Priority
 from lllmm.interfaces import JobContext, Jobs, LocalFile, Provider, Storage
+from lllmm.logs import technical
 from lllmm.services.activity import record
 from lllmm.services.settings import Settings
+
+log = logging.getLogger(__name__)
 
 MAX_FOLDERS = 1000
 
@@ -144,7 +148,8 @@ class Folders:
                 try:
                     freed += self._storage.delete(folder["provider"], folder["repo_id"], [file.path])
                     deleted += 1
-                except (InvalidInput, Conflict, OSError):
+                except (InvalidInput, Conflict, OSError) as error:
+                    log.warning("%s: could not delete %s: %s", path, file.path, technical(error))
                     kept += 1
             record(
                 self._db,
