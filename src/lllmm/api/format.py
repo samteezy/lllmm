@@ -69,6 +69,7 @@ CATEGORY: dict[str, str] = {
     Category.WEIGHTS: "Weights",
     Category.MMPROJ: "Vision (mmproj)",
     Category.DRAFT: "Draft",
+    Category.ENGRAM: "Engram",
     Category.LORA: "LoRA",
     Category.IMATRIX: "Calibration data",
     Category.SMALL: "Small file",

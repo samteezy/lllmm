@@ -557,3 +557,17 @@ def test_a_small_file_with_an_impossible_name_holds_nothing_up(mirror: Mirror) -
     odd = mirror.file(model_id, "odd\\name.txt")
     assert odd["status"] == "not_selected"
     assert odd["reason"] is not None and "Cannot be stored" in odd["reason"]["text"]
+
+
+def test_the_log_tells_what_happened(mirror: Mirror, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    mirror.add(REPO)
+    mirror.sync()
+    for text in (
+        f"{REPO}: Added.", "queued. Files:", "went from queued to downloading",
+        f"{REPO}: downloading model-Q4_K_M.gguf", "model-Q4_K_M.gguf is complete and verified",
+        f"{REPO}: checked. Nothing changed at the source. State: ok", "(sync) finished",
+    ):  # fmt: skip
+        assert text in caplog.text, text
+    # Download addresses are signed.
+    assert "http://" not in caplog.text

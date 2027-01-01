@@ -17,6 +17,8 @@ class Category(StrEnum):
     WEIGHTS = "weights"
     MMPROJ = "mmproj"
     DRAFT = "draft"
+    ENGRAM = "engram"
+    """An n-gram lookup table kept apart from the model, in one of several precisions."""
     LORA = "lora"
     IMATRIX = "imatrix"
     SMALL = "small"

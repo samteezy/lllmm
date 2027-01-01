@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, g, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException, MethodNotAllowed
 
 from lllmm import dto
 from lllmm.domain import LllmmError
+from lllmm.logs import cause
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +62,10 @@ def error_response(
 
 def register_errors(app: Flask) -> None:
     def expected(error: LllmmError) -> Response:
+        # For the request log.
+        g.problem = f". {error.message}{cause(error)}"
+        if isinstance(error, RequestError) and error.code == "unknown_host":
+            g.problem += f" The name is {request.environ.get('HTTP_HOST', '')[:200]!r}."
         details = error.details if isinstance(error, RequestError) else []
         response = error_response(error.http_status, error.code, error.message, details)
         if isinstance(error, RequestError) and error.retry_after is not None:

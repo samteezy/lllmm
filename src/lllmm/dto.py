@@ -249,6 +249,7 @@ class PreviewFile(TypedDict):
     quant: str | None
     selected: bool
     companion: bool
+    has_engram: bool
 
 
 class PreviewItemQuants(TypedDict):
@@ -322,6 +323,7 @@ class Settings(TypedDict):
     default_quants: list[list[str]]
     mmproj_preference: list[str]
     draft_preference: list[str]
+    engram_preference: list[str]
     include_loras: bool
     schedule_high: Schedule
     schedule_normal: Schedule
@@ -338,6 +340,7 @@ class SettingsPatch(TypedDict):
     default_quants: NotRequired[list[list[str]]]
     mmproj_preference: NotRequired[list[str]]
     draft_preference: NotRequired[list[str]]
+    engram_preference: NotRequired[list[str]]
     include_loras: NotRequired[bool]
     schedule_high: NotRequired[Schedule]
     schedule_normal: NotRequired[Schedule]

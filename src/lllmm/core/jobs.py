@@ -5,11 +5,13 @@ from __future__ import annotations
 import logging
 import queue
 import threading
+import time
 
 from lllmm import dto
 from lllmm.db import Database, now
 from lllmm.domain import JobKind, JobStatus, LllmmError, NotFound
 from lllmm.interfaces import JobWork
+from lllmm.logs import cause
 
 log = logging.getLogger(__name__)
 
@@ -57,7 +59,7 @@ class JobRunner:
     def start(self) -> None:
         for kind, waiting in self._queues.items():
             thread = threading.Thread(
-                target=self._run, args=(waiting,), name=f"jobs-{kind}", daemon=True
+                target=self._run, args=(kind, waiting), name=f"jobs-{kind}", daemon=True
             )
             thread.start()
             self._threads.append(thread)
@@ -100,20 +102,24 @@ class JobRunner:
             "finished_at": row["finished_at"],
         }
 
-    def _run(self, waiting: queue.Queue[tuple[int, JobWork] | None]) -> None:
+    def _run(self, kind: JobKind, waiting: queue.Queue[tuple[int, JobWork] | None]) -> None:
         while (item := waiting.get()) is not None:
             job_id, work = item
             if self._stopping.is_set():
                 return
             self._db.execute("UPDATE jobs SET status = 'running' WHERE id = ?", (job_id,))
+            log.info("Job %d (%s) started", job_id, kind)
+            began = time.monotonic()
             try:
                 work(_Context(self._db, job_id, self._stopping))
             except LllmmError as error:
+                log.warning("Job %d (%s) failed. %s%s", job_id, kind, error.message, cause(error))
                 self._finish(job_id, JobStatus.FAILED, error.message)
             except Exception:
-                log.exception("Job %d failed", job_id)
+                log.exception("Job %d (%s) failed", job_id, kind)
                 self._finish(job_id, JobStatus.FAILED, "Unexpected error. See the container log.")
             else:
+                log.info("Job %d (%s) finished in %.1f s", job_id, kind, time.monotonic() - began)
                 self._finish(job_id, JobStatus.DONE, None)
 
     def _finish(self, job_id: int, status: JobStatus, message: str | None) -> None:

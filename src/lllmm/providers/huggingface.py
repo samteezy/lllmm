@@ -8,6 +8,7 @@ from __future__ import annotations
 import email.utils
 import http.client
 import json
+import logging
 import re
 import time
 import urllib.error
@@ -31,6 +32,9 @@ from lllmm.domain import (
     RepoInfo,
     RepoNotFound,
 )
+from lllmm.logs import technical
+
+log = logging.getLogger(__name__)
 
 _PUBLIC_HOSTS = ("huggingface.co", "www.huggingface.co", "hf.co", "www.hf.co")
 _SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}")
@@ -201,7 +205,11 @@ class HuggingFace:
             except urllib.error.HTTPError as error:
                 error.close()
                 return _Response(url, error.code, error.headers, b"")
-        except (OSError, http.client.HTTPException, ValueError):
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            log.warning(
+                "Could not reach Hugging Face: %s %s: %s",
+                method, urllib.parse.urlsplit(url).path, technical(error),
+            )  # fmt: skip
             raise ProviderError(
                 "Could not reach Hugging Face. Check the network connection; it will be tried again."
             ) from None
@@ -215,6 +223,11 @@ class HuggingFace:
                 return response
             location = response.headers.get("Location")
             if not (300 <= response.status < 400 and location):
+                log.warning(
+                    "Hugging Face answered %d to %s %s. Code: %s",
+                    response.status, method, urllib.parse.urlsplit(url).path,
+                    response.headers.get("X-Error-Code", "none"),
+                )  # fmt: skip
                 raise _error(response.status, response.headers)
             try:
                 target = urllib.parse.urljoin(url, location)

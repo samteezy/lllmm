@@ -6,6 +6,7 @@ from older records is queued afterwards. Queueing itself, which may hash, is lef
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from lllmm import dto
@@ -25,9 +26,12 @@ from lllmm.domain import (
     UpstreamState,
 )
 from lllmm.interfaces import DownloadQueue, FileContent, Storage
+from lllmm.logs import technical
 from lllmm.services.activity import record
 from lllmm.services.models import like
 from lllmm.services.settings import Settings
+
+log = logging.getLogger(__name__)
 
 
 class Files:
@@ -214,7 +218,8 @@ class Files:
                         there = self._storage.stat(provider, repo, row["path"]) is not None
                         freed += self._storage.delete(provider, repo, [row["path"]])
                         deleted += there
-                    except (InvalidInput, Conflict, OSError):
+                    except (InvalidInput, Conflict, OSError) as error:
+                        log.warning("%s: could not delete %s: %s", repo, row["path"], technical(error))
                         failed.append(row["path"])
                         continue
                 gone.append(row)

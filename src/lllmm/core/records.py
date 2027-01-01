@@ -41,6 +41,7 @@ def rules_for(db: Database, settings: Settings, model_id: int | None) -> Selecti
         wanted=tuple(tuple(slot) for slot in wanted),
         mmproj=tuple(settings.value("mmproj_preference")),
         draft=tuple(settings.value("draft_preference")),
+        engram=tuple(settings.value("engram_preference")),
         include_loras=settings.value("include_loras"),
         overrides=overrides,
         blocked=tuple(blocked),

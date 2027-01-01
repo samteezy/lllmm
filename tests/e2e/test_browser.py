@@ -143,6 +143,8 @@ def test_setup(page: Page, serve: Serve, make_app: Callable[[], Container]) -> N
     page.get_by_role("button", name="Add a row").click()
     page.get_by_label("Row 2, 1st choice", exact=True).select_option("Q8_0")
     page.get_by_label("Vision (mmproj), 1st choice", exact=True).select_option("F32")
+    page.get_by_label("Engram, 1st choice", exact=True).select_option("BF16")
+    page.get_by_label("Engram, 2nd choice", exact=True).select_option("None")
     page.get_by_label("No limit").uncheck()
     page.get_by_role("button", name="Finish setup").click()
     expect(page.locator("form .error")).to_contain_text("Enter a quota")
@@ -154,6 +156,7 @@ def test_setup(page: Page, serve: Serve, make_app: Callable[[], Container]) -> N
     assert settings["default_quants"] == [["UD-Q4_K_XL", "Q4_K_M", "Q4_K_S"], ["Q8_0"]]
     assert settings["mmproj_preference"] == ["F32", "BF16", "Q8_0"]
     assert settings["draft_preference"] == ["Q8_0", "BF16", "F16"]
+    assert settings["engram_preference"] == ["BF16"]
     assert settings["quota_bytes"] == 500 * 10**9
 
 
@@ -232,6 +235,34 @@ def test_ticking_a_quant_brings_the_vision_file(page: Page, serve: Serve, app: C
     assert [r["path"] for r in rows] == [
         "gemma-3-4b-it-Q4_K_M.gguf", "gemma-3-4b-it-Q8_0.gguf", "mmproj-F16.gguf",
     ]  # fmt: skip
+
+
+def test_the_engram_file_follows_the_quants(page: Page, serve: Serve, app: Container) -> None:
+    app.settings.update({"default_quants": [["UD-Q4_K_XL"]]})
+    page.goto(serve(app) + "/models")
+    page.get_by_label("Add models").fill("unsloth/Qwen4-35B-A3B-GGUF")
+    page.get_by_role("button", name="Preview").click()
+    preview = page.locator("#preview")
+    preview.get_by_text("Single files").click()
+    table = preview.get_by_label("engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file", exact=True)
+    expect(table).to_be_checked()
+    small = preview.locator("[data-quant-pick][value='UD-Q4_K_XL']")
+    large = preview.locator("[data-quant-pick][value='UD-Q6_K']")
+    # This quant brings the same table.
+    large.check()
+    expect(table).not_to_be_checked()
+    small.uncheck()
+    expect(table).not_to_be_checked()
+    small.check()
+    large.uncheck()
+    expect(table).to_be_checked()
+    small.uncheck()
+    expect(table).not_to_be_checked()
+    large.check()
+    preview.get_by_role("button", name="Download").click()
+    toast(page, "Added 1 model.")
+    # The page chose what the server would have, so no file is pinned by hand.
+    assert app.db.scalar("SELECT count(*) FROM files WHERE override IS NOT NULL") == 0
 
 
 def test_defaults_need_one_paste_and_two_clicks(page: Page, serve: Serve, app: Container) -> None:

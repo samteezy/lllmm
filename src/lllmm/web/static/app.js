@@ -313,14 +313,20 @@ function updateTotals() {
   button.textContent = total === 0 && included > 0 ? "Add without downloading" : "Download";
 }
 
-// Vision and draft files go with the model files, as on the server: the first model file that is
-// ticked brings them, and they go with the last one.
+// Vision, draft and engram files go with the model files, as on the server: the first model file
+// that is ticked brings them, and they go with the last one. An engram file also goes while a ticked
+// model file holds a table that is as good.
 function tickCompanions(repo) {
   const weights = $$("[data-weights]", repo);
-  const had = repo.dataset.hasWeights ?? String(weights.some((f) => f.defaultChecked));
-  const has = String(weights.some((f) => f.checked));
-  repo.dataset.hasWeights = has;
-  if (has !== had) for (const file of $$("[data-companion]", repo)) file.checked = has === "true";
+  const follow = (selector, key, wanted) => {
+    const had = repo.dataset[key] ?? String(wanted((f) => f.defaultChecked));
+    const has = String(wanted((f) => f.checked));
+    repo.dataset[key] = has;
+    if (has !== had) for (const file of $$(selector, repo)) file.checked = has === "true";
+  };
+  follow("[data-companion]", "wantsCompanions", (ticked) => weights.some(ticked));
+  follow("[data-engram]", "wantsEngram", (ticked) =>
+    weights.some(ticked) && !weights.some((f) => "hasEngram" in f.dataset && ticked(f)));
 }
 
 // Choosing something to keep from a model means adding the model.

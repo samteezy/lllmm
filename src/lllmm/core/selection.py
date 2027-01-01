@@ -47,8 +47,10 @@ def _first_copy(keys: Sequence[str]) -> str:
     return min(keys, key=lambda key: ("@" in key, key))
 
 
-def _preferred(files: Sequence[ClassifiedFile], preference: Sequence[str]) -> set[str]:
-    """One projector or draft per variant: the first preferred quant there is, else the largest."""
+def _preferred(
+    files: Sequence[ClassifiedFile], preference: Sequence[str], *, else_largest: bool = True
+) -> set[str]:
+    """One projector, draft or table per variant: the first preferred quant there is, else the largest."""
     variants: defaultdict[tuple[Category, str], list[ClassifiedFile]] = defaultdict(list)
     for f in files:
         variants[(f.category, f.variant)].append(f)
@@ -61,9 +63,26 @@ def _preferred(files: Sequence[ClassifiedFile], preference: Sequence[str]) -> se
                 key = _first_copy(keys)
                 break
         else:
+            if not else_largest:
+                continue
             key = max(sorted(units), key=lambda k: ("@" not in k, sum(f.file.size for f in units[k])))
         chosen.update(f.file.path for f in units[key])
     return chosen
+
+
+def _with_table(files: Sequence[ClassifiedFile], tables: Sequence[ClassifiedFile]) -> dict[str, set[str]]:
+    """Paths of model files that bring a table at least as large as the chosen ones, each with the
+    chosen tables they make unnecessary."""
+    sizes: defaultdict[str, int] = defaultdict(int)
+    for f in tables:
+        sizes[f.variant] += f.file.size
+    size_of = {f.file.path: f.file.size for f in files}
+    found: dict[str, set[str]] = {}
+    for path, variants in classify.bundled_tables(files).items():
+        covered = {f.file.path for f in tables if f.variant in variants and size_of[path] >= sizes[f.variant]}
+        if covered:
+            found[path] = covered
+    return found
 
 
 def _extra_copies(weights: Sequence[ClassifiedFile]) -> set[str]:
@@ -169,6 +188,17 @@ def select(files: Sequence[ClassifiedFile], rules: SelectionRules) -> Selection:
     companions |= _preferred([f for f in files if f.category is Category.DRAFT], rules.draft)
     if picked or by_hand or not weights:
         picked |= companions
+    engrams = [f for f in files if f.category is Category.ENGRAM]
+    tables = _preferred(engrams, rules.engram, else_largest=bool(classify.needs_table(files)))
+    with_table = _with_table(files, [f for f in engrams if f.file.path in tables])
+    kept = {
+        f.file.path
+        for f in weights
+        if f.file.path not in blocked and rules.overrides.get(f.file.path, f.file.path in picked)
+    }
+    if kept or not weights:
+        picked |= tables.difference(*(with_table[path] for path in kept & with_table.keys()))
+    companions |= tables
     if rules.include_loras or not weights:
         picked |= {f.file.path for f in files if f.category is Category.LORA}
 
@@ -198,4 +228,4 @@ def select(files: Sequence[ClassifiedFile], rules: SelectionRules) -> Selection:
     if by_hand:
         problem = None
     problem = problem or _missing_reason(files, selected)
-    return Selection(selected, blocked, wanted, problem, frozenset(companions - blocked))
+    return Selection(selected, blocked, wanted, problem, frozenset(companions - blocked), frozenset(with_table))

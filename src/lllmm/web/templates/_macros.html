@@ -90,9 +90,13 @@
   {% set lists = [
     ("mmproj_preference", "Vision (mmproj)", settings.mmproj_preference),
     ("draft_preference", "Draft", settings.draft_preference),
+    ("engram_preference", "Engram", settings.engram_preference),
   ] %}
   <p class="hint">If a model has vision or draft files, one of each is downloaded with it. If it has none of your
     choices, the largest is used.</p>
+  <p class="hint">Engram files are lookup tables that come in several precisions. One is added if it is larger than the
+    one inside the quants you keep. They can be tens or hundreds of GB. Set every choice to None to skip them, except
+    where a model has no table of its own.</p>
   {% set columns = columns_for(lists|map(attribute=2)|list)|int %}
   <table class="stack choices">
     {% call quant_head("Files", columns) %}{% endcall %}
