@@ -98,7 +98,8 @@ class Classifier(Protocol):
     def select(self, files: Sequence[ClassifiedFile], rules: SelectionRules) -> Selection: ...
 
     def missing_parts(self, files: Sequence[ClassifiedFile]) -> dict[str, list[int]]:
-        """Unit keys of split sets that the repo itself does not hold completely."""
+        """Unit keys of split sets that the repo itself does not hold completely, each with the
+        first numbers that are missing."""
         ...
 
 
@@ -250,8 +251,10 @@ class Jobs(Protocol):
 
 
 class Syncer(Protocol):
-    def sync_models(self, model_ids: Sequence[int] | None, ctx: JobContext) -> None:
-        """Check upstream (high priority first) and queue what changed. None: all models."""
+    def sync_models(self, model_ids: Sequence[int] | None, ctx: JobContext) -> list[int]:
+        """Check upstream (high priority first) and queue what changed. None: all models.
+
+        Returns the models that could not be checked."""
         ...
 
     def plan(self, model_id: int) -> None:

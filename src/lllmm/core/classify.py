@@ -6,6 +6,7 @@ import re
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import islice
 
 from lllmm.domain import Category, ClassifiedFile, ModelKind, RemoteFile
 
@@ -23,7 +24,7 @@ _GGUF = re.compile(r"\.gguf(?:|\.part\d+of\d+|-split-[a-z])$", re.IGNORECASE)
 _NUMBERED = re.compile(
     r"^(?P<stem>.*?)-(?P<index>\d{3,6})-of-(?P<count>\d{3,6})\.(?P<ext>gguf|safetensors|bin|pth)$", re.I
 )
-_PART_OF = re.compile(r"^(?P<stem>.*?)\.gguf\.part(?P<index>\d+)of(?P<count>\d+)$", re.I)
+_PART_OF = re.compile(r"^(?P<stem>.*?)\.gguf\.part(?P<index>\d{1,6})of(?P<count>\d{1,6})$", re.I)
 _SPLIT_LETTER = re.compile(r"^(?P<stem>.*?)\.gguf-split-(?P<letter>[a-z])$", re.I)
 
 _MMPROJ = re.compile(r"(?:^|[-_.])mmproj(?:[-_.]|$)", re.I)
@@ -295,8 +296,13 @@ def kind(files: Sequence[ClassifiedFile]) -> ModelKind:
     return ModelKind.OTHER
 
 
+MISSING_LISTED = 10
+"""How many missing parts of a set are named."""
+
+
 def missing_parts(files: Sequence[ClassifiedFile]) -> dict[str, list[int]]:
-    """Unit keys of split sets that the repo itself does not hold completely."""
+    """Unit keys of split sets that the repo itself does not hold completely, each with the first
+    numbers that are missing: up to one more than MISSING_LISTED."""
     sets: defaultdict[tuple[str, str], defaultdict[int, set[int]]] = defaultdict(lambda: defaultdict(set))
     for f in files:
         if f.part_index is not None and f.part_count is not None:
@@ -304,10 +310,15 @@ def missing_parts(files: Sequence[ClassifiedFile]) -> dict[str, list[int]]:
             sets[(f.unit_key, f"{n.folder}/{n.stem}")][f.part_count].add(f.part_index)
     missing: defaultdict[str, set[int]] = defaultdict(set)
     for (key, _), counts in sets.items():
-        gaps: list[set[int]] = []
+        gaps: list[tuple[int, int, int, set[int]]] = []
         for count, present in counts.items():
             # Some repos number from zero: 00000-of-00002 up to 00002-of-00002.
-            gaps.append(set(range(0 if 0 in present else 1, count + 1)) - present)
-        if all(gaps):
-            missing[key] |= min(gaps, key=len)
-    return {key: sorted(parts) for key, parts in missing.items()}
+            first = 0 if 0 in present else 1
+            held = sum(first <= index <= count for index in present)
+            gaps.append((count - first + 1 - held, first, count, present))
+        if all(number > 0 for number, *_ in gaps):
+            # The count comes from a file name, so it can be anything. Do not list every number.
+            _, first, count, present = min(gaps, key=lambda gap: gap[0])
+            absent = (n for n in range(first, count + 1) if n not in present)
+            missing[key].update(islice(absent, MISSING_LISTED + 1))
+    return {key: sorted(parts)[: MISSING_LISTED + 1] for key, parts in missing.items()}

@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 
 from lllmm.core import classify
+from lllmm.core.storage import name_problem
 from lllmm.domain import Category, ClassifiedFile, ModelKind, Reason
 from lllmm.interfaces import Selection, SelectionRules
 
@@ -21,11 +22,17 @@ def _matcher(patterns: Sequence[str]) -> re.Pattern[str] | None:
     """Only * and ? are special, and * also crosses slashes."""
     if not patterns:
         return None
-    parts = [
-        "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in pattern)
-        for pattern in patterns
-    ]
-    return re.compile("|".join(f"(?:{part})" for part in parts), re.DOTALL)
+    return re.compile("|".join(f"(?:{_regex(pattern)})" for pattern in patterns), re.DOTALL)
+
+
+def _regex(pattern: str) -> str:
+    """Each * but the last takes the first match for good: (?>...). Trying every combination
+    would take exponential time, and the first match is as good as any."""
+    texts = ["".join("." if c == "?" else re.escape(c) for c in text) for text in pattern.split("*")]
+    if len(texts) == 1:
+        return texts[0]
+    first, *middle, last = texts
+    return first + "".join(f"(?>.*?{text})" for text in middle if text) + ".*" + last
 
 
 def _units(files: Sequence[ClassifiedFile]) -> dict[str, list[ClassifiedFile]]:
@@ -127,7 +134,10 @@ def _missing_reason(files: Sequence[ClassifiedFile], selected: frozenset[str]) -
     missing = classify.missing_parts(files)
     for f in files:
         if f.file.path in selected and f.unit_key in missing:
-            numbers = ", ".join(str(n) for n in missing[f.unit_key])
+            listed = missing[f.unit_key]
+            numbers = ", ".join(str(n) for n in listed[: classify.MISSING_LISTED])
+            if len(listed) > classify.MISSING_LISTED:
+                numbers += " and more"
             name = f.quant or f.file.path
             return Reason(
                 "parts_missing_upstream",
@@ -178,7 +188,10 @@ def select(files: Sequence[ClassifiedFile], rules: SelectionRules) -> Selection:
     selected = frozenset(
         f.file.path
         for f in files
-        if f.file.path not in blocked and rules.overrides.get(f.file.path, f.file.path in picked)
+        if f.file.path not in blocked
+        and rules.overrides.get(f.file.path, f.file.path in picked)
+        # One small file that cannot be stored must not hold up the others.
+        and not (f.category is Category.SMALL and name_problem(f.file.path))
     )
     # Once the user has chosen model files by hand, unmatched quants are no longer news.
     if by_hand:

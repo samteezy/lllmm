@@ -69,12 +69,14 @@ class Syncer:
     def __init__(self) -> None:
         self.synced: list[list[int]] = []
         self.fail = False
+        self.unchecked: list[int] = []
         self.rescans = 0
 
-    def sync_models(self, model_ids: Any, ctx: JobContext) -> None:
+    def sync_models(self, model_ids: Any, ctx: JobContext) -> list[int]:
         if self.fail:
             raise RuntimeError("stopped")
         self.synced.append(list(model_ids))
+        return [i for i in self.unchecked if i in model_ids]
 
     def plan(self, model_id: int) -> None:
         pass
@@ -101,7 +103,7 @@ class World:
         return self.app.db.insert(
             "INSERT INTO models (provider, repo_id, kind, priority, position, added_at) "
             "VALUES ('huggingface', ?, 'gguf', ?, 1, '2027-01-01')",
-            (f"a/{priority}", priority),
+            (f"a/{priority}{self.app.db.scalar('SELECT count(*) FROM models')}", priority),
         )
 
     def run_at(self, text: str) -> list[list[int]]:
@@ -285,3 +287,29 @@ def test_the_thread_keeps_going(app: Container, monkeypatch: pytest.MonkeyPatch)
     scheduler.start()
     eventually(lambda: len(ticks) > 2)
     scheduler.stop()
+
+
+def test_models_that_could_not_be_checked_are_tried_again_soon(app: Container) -> None:
+    world = World(app)
+    good, bad = world.model("high"), world.model("high")
+    world.run_at("2027-03-01T12:00")
+    world.syncer.unchecked = [bad]
+    assert world.run_at("2027-03-02T03:00") == [[good, bad]]
+    assert world.scheduler.next_run(Priority.HIGH) == "2027-03-02T03:15:00.000Z"
+    # Only that one, with waits that grow.
+    assert world.run_at("2027-03-02T03:14") == []
+    assert world.run_at("2027-03-02T03:15") == [[bad]]
+    assert world.run_at("2027-03-02T03:44") == []
+    world.syncer.unchecked = []
+    assert world.run_at("2027-03-02T03:45") == [[bad]]
+    assert world.run_at("2027-03-02T12:00") == []
+    assert world.run_at("2027-03-03T03:00") == [[good, bad]]
+
+
+def test_the_next_run_checks_everything_again(app: Container) -> None:
+    world = World(app)
+    good, bad = world.model("high"), world.model("high")
+    world.run_at("2027-03-01T12:00")
+    world.syncer.unchecked = [bad]
+    assert world.run_at("2027-03-02T03:00") == [[good, bad]]
+    assert world.run_at("2027-03-03T03:00") == [[good, bad]]

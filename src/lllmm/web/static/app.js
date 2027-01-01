@@ -90,6 +90,12 @@ function ask({ title, text, warning, option, checked = false, button, danger = f
 
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
+// Calendar days, so that "tomorrow" is never the day after it.
+function daysAway(date) {
+  const midnight = (moment) => new Date(moment.getFullYear(), moment.getMonth(), moment.getDate());
+  return Math.round((midnight(date) - midnight(new Date())) / 86400000);
+}
+
 function localise(root) {
   for (const element of $$("time[data-relative]", root)) {
     const date = new Date(element.getAttribute("datetime"));
@@ -100,7 +106,7 @@ function localise(root) {
     if (away < 60) text = "just now";
     else if (away < 3600) text = relative.format(Math.round(seconds / 60), "minute");
     else if (away < 86400) text = relative.format(Math.round(seconds / 3600), "hour");
-    else if (away < 7 * 86400) text = relative.format(Math.round(seconds / 86400), "day");
+    else if (away < 7 * 86400) text = relative.format(daysAway(date), "day");
     else text = date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
     element.textContent = text;
     element.title = date.toLocaleString();
@@ -305,6 +311,11 @@ function updateTotals() {
   const button = $("[data-download]", form);
   button.disabled = included === 0;
   button.textContent = total === 0 && included > 0 ? "Add without downloading" : "Download";
+}
+
+// Choosing something to keep from a model means adding the model.
+function include(control) {
+  if (control.checked) $("[data-include]", control.closest("fieldset")).checked = true;
 }
 
 async function addModels(form, button) {
@@ -560,10 +571,11 @@ const actions = {
     ask({
       title: "Remove model?",
       text: `Stop mirroring ${facts.repo}. If you keep the files, they stay in the folder and are ` +
-        "listed under Untracked in Settings.",
+        "listed under Untracked in Settings. So do files you changed or put there yourself, even if " +
+        "you delete the rest.",
       warning: "gone" in facts ? "Some of it is no longer available at the source. " +
         "Deleted files cannot be downloaded again." : "",
-      option: `Also delete files (frees ${facts.freed})`,
+      option: `Also delete files (frees up to ${facts.freed})`,
       button: "Remove model",
       danger: true,
       work: async (alsoDelete) => {
@@ -777,8 +789,12 @@ document.addEventListener("change", (event) => {
     for (const file of $$("[data-file]", control.closest("fieldset"))) {
       if (file.dataset.fileQuant === control.value) file.checked = control.checked;
     }
+    include(control);
     updateTotals();
-  } else if ("file" in data || "include" in data) {
+  } else if ("file" in data) {
+    include(control);
+    updateTotals();
+  } else if ("include" in data) {
     updateTotals();
   } else if (control.name === "every") {
     $("[data-weekday]", control.closest("fieldset")).hidden = control.value === "day";

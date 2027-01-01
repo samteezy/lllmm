@@ -85,6 +85,15 @@ def _parts_of(path: str) -> list[str]:
     return parts
 
 
+def name_problem(path: str) -> str | None:
+    """Why a file with this path cannot be stored, if it cannot."""
+    try:
+        _parts_of(path)
+    except InvalidInput as error:
+        return error.message
+    return None
+
+
 def _repo_parts(provider: str, repo_id: str) -> list[str]:
     parts = repo_id.split("/")
     if not _PROVIDER.fullmatch(provider) or len(parts) != 2 or not all(map(_NAME.fullmatch, parts)):

@@ -611,7 +611,7 @@
             "name": "delete_files",
             "in": "query",
             "required": false,
-            "description": "Also delete its files. Otherwise they become untracked.",
+            "description": "Also delete its files. Otherwise they become untracked, as do files that were changed or put there outside LLLMM in any case.",
             "schema": {
               "type": "boolean",
               "default": false

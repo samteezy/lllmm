@@ -81,6 +81,7 @@ class _Found:
     algo: str | None = None
     size: int | None = None
     mtime_ns: int | None = None
+    overwrite: bool = False
 
 
 Hasher = Callable[[Any, LocalFile, HashAlgo], str]
@@ -98,6 +99,9 @@ def _judge(
     `moved` means the folder setting changed, so records describe another folder: nothing is
     "missing" here, and a file that does not match was never ours. `full` also looks again at
     conflicts that have not changed since they were found.
+
+    A file that was ours in the folder used before keeps its hash while it is absent, so that it is
+    known again when that folder comes back, even if the source no longer has it.
     """
     state = LocalState(row["local_state"])
     kept = row["local_hash_algo"] == KEPT
@@ -106,7 +110,7 @@ def _judge(
         if state is LocalState.ABSENT:
             return None
         if moved or (state is LocalState.CONFLICT and row["local_hash"] is None):
-            return _Found(row, LocalState.ABSENT)
+            return _Found(row, LocalState.ABSENT, ours, row["local_hash_algo"] if ours else None)
         if state is LocalState.MISSING:
             return None
         return _Found(
@@ -122,9 +126,9 @@ def _judge(
         return _Found(row, LocalState.PRESENT, value, algo, found.size, found.mtime_ns)
 
     # First what we verified before, then what the source has now.
-    if ours is not None and state is not LocalState.ABSENT:
+    if ours is not None:
         algo = HashAlgo(row["local_hash_algo"] or row["hash_algo"])
-        fits = state is LocalState.CONFLICT or row["local_size"] in (None, found.size)
+        fits = state is not LocalState.PRESENT or row["local_size"] in (None, found.size)
         if fits and digest(row, found, algo) == ours:
             return present(ours, algo)
     upstream: str = row["hash"]
@@ -134,9 +138,8 @@ def _judge(
     if state is LocalState.ABSENT:
         wanted = row["selected"] and not row["blocked"] and row["upstream"]
         # A hidden hash proves nothing either way. It is checked once the hash is known.
-        if not wanted or not upstream:
+        if ours is None and (not wanted or not upstream):
             return None
-        return _Found(row, LocalState.CONFLICT, size=found.size, mtime_ns=found.mtime_ns)
     verified = None if moved else ours
     return _Found(
         row, LocalState.CONFLICT, verified, row["local_hash_algo"] if verified else None,
@@ -288,7 +291,8 @@ class ModelSyncer:
                     path = self._storage.file_path(model["provider"], model["repo_id"], row["path"])
                     digest = self._storage.hash_file(path, HashAlgo(row["hash_algo"]), self._stopping.is_set)
                     result = _Found(
-                        row, LocalState.PRESENT, digest.value, row["hash_algo"], found.size, found.mtime_ns
+                        row, LocalState.PRESENT, digest.value, row["hash_algo"], found.size, found.mtime_ns,
+                        overwrite=digest.value != row["hash"],
                     )
             except InterruptedError:
                 raise _stopped() from None
@@ -338,15 +342,18 @@ class ModelSyncer:
 
     # Syncing
 
-    def sync_models(self, model_ids: Sequence[int] | None, ctx: JobContext) -> None:
-        """Check upstream (high priority first) and queue what changed. None: all models."""
+    def sync_models(self, model_ids: Sequence[int] | None, ctx: JobContext) -> list[int]:
+        """Check upstream (high priority first) and queue what changed. None: all models.
+
+        Returns the models that could not be checked."""
         self._require_go()
         ids = [
             r["id"]
             for r in self._db.all(f"SELECT id FROM models ORDER BY {_PRIORITY}, position, id")
             if model_ids is None or r["id"] in set(model_ids)
         ]
-        changed = failed = 0
+        changed = 0
+        failed: list[int] = []
         for done, model_id in enumerate(ids):
             if ctx.cancelled() or self._stopping.is_set():
                 raise _stopped()
@@ -360,15 +367,17 @@ class ModelSyncer:
                 log.exception("Could not sync model %d", model_id)
                 self._error(model_id, "Something unexpected went wrong. See the container log.")
                 outcome = None
-            failed += outcome is None
+            if outcome is None:
+                failed.append(model_id)
             changed += bool(outcome)
         ctx.progress(len(ids), len(ids))
         if len(ids) > 1:
             parts = [f"Checked {len(ids)} models: {changed} changed upstream"]
             if failed:
-                parts.append(f"{failed} could not be checked")
+                parts.append(f"{len(failed)} could not be checked")
             record(self._db, ActivityKind.SYNCED, ", ".join(parts) + ".")
         self._queue.poke()
+        return failed
 
     def _require_go(self) -> None:
         reason = hold_reason(self._db, self._storage)
@@ -575,7 +584,7 @@ class ModelSyncer:
         for row in self._db.all("SELECT * FROM files WHERE model_id = ? ORDER BY path", (model_id,)):
             absent = row["local_state"] == LocalState.ABSENT
             wanted = row["selected"] and not row["blocked"] and row["upstream"]
-            if (unrecorded and not absent) or (absent and not (wanted or (everything and row["upstream"]))):
+            if (unrecorded and not absent) or (absent and not (wanted or everything)):
                 continue
             if stop():
                 raise _stopped()
@@ -636,7 +645,7 @@ class ModelSyncer:
                     continue
                 set_local(
                     self._db, row["id"], found.state, digest=found.digest, algo=found.algo,
-                    size=found.size, mtime_ns=found.mtime_ns,
+                    size=found.size, mtime_ns=found.mtime_ns, overwrite=found.overwrite,
                 )  # fmt: skip
                 if row["local_state"] != found.state:
                     counts[found.state] = counts.get(found.state, 0) + 1
@@ -755,6 +764,7 @@ class ModelSyncer:
                 if model is None:
                     return
                 self._expire_kept(model_id)
+                self._expire_overwrite(model_id)
                 self._forget_replaced(model_id)
                 refresh_model(self._db, model_id)
             # After a folder change the records still describe the old folder.
@@ -782,10 +792,20 @@ class ModelSyncer:
         ).rowcount
         self._report_local(model_id, {LocalState.CONFLICT: changed})
 
+    def _expire_overwrite(self, model_id: int) -> None:
+        """The user's own file is not up for replacement once its new version is not wanted."""
+        self._db.execute(
+            "UPDATE files SET local_state = 'conflict', local_hash = NULL, local_hash_algo = NULL, "
+            "overwrite = 0 WHERE model_id = ? AND overwrite AND local_state = 'present' "
+            "AND (NOT upstream OR NOT selected OR blocked)",
+            (model_id,),
+        )
+
     def _forget_replaced(self, model_id: int) -> None:
         """Rows with nothing left to show: gone upstream, not here, and replaced or never wanted."""
         self._db.execute(
             "DELETE FROM files WHERE model_id = ? AND NOT upstream AND local_state = 'absent' "
+            "AND local_hash IS NULL "
             "AND override IS NULL AND (NOT selected OR unit_key IN "
             "(SELECT unit_key FROM files WHERE model_id = ? AND upstream)) AND path NOT IN "
             f"(SELECT uf.path FROM unit_files uf JOIN units u ON u.id = uf.unit_id "

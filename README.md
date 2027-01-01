@@ -39,8 +39,8 @@ Then paste one or more repo names (`owner/repo`) or URLs, check the preview, and
 
 Models with high priority are checked daily. All others are checked weekly, on Sunday at 03:00.
 You can change both schedules, or press "Sync now". A check missed while the NAS was off runs at
-the next start. Only files that changed are downloaded. The old file is replaced only after the new
-one is complete and its hash is correct.
+the next start, and models that could not be checked are tried again soon. Only files that changed
+are downloaded. The old file is replaced only after the new one is complete and its hash is correct.
 
 ## When something disappears or changes
 
@@ -53,7 +53,8 @@ one is complete and its hash is correct.
 | A local file is missing | Marks "Missing locally". You choose to download it again or block it. |
 | The folder is not mounted | Stops all syncs and downloads, and shows a banner. |
 
-LLLMM deletes model files only when you ask, or when a verified new version replaces them.
+LLLMM deletes model files only when you ask, or when a verified new version replaces them. If you
+remove a model and its files, files you changed or put there yourself stay.
 
 ## Quota, block list and priorities
 

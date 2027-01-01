@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import random
+from typing import Any
 
 from lllmm.container import Container
 from lllmm.core.records import reselect, store_listing
 from lllmm.core.status import refresh_model
+from lllmm.core.sync import _labels  # pyright: ignore[reportPrivateUsage]
 from lllmm.db import now
 from lllmm.domain import ActivityKind, Level, Priority
 from lllmm.services.activity import record
@@ -73,6 +75,10 @@ def _queue(app: Container, model_id: int, status: str) -> None:
         "waiting_space": ("quota", "Needs 12 GB more quota."),
         "failed": ("hash_mismatch", "The download did not match its checksum after 5 tries."),
     }.get(status, (None, None))
+    units: dict[str, list[Any]] = {}
+    for row in db.all("SELECT * FROM files WHERE model_id = ? ORDER BY path", (model_id,)):
+        units.setdefault(row["unit_key"], []).append(row)
+    labels = _labels(units)
     keys = [
         r["unit_key"]
         for r in db.all("SELECT DISTINCT unit_key FROM files WHERE model_id = ? AND selected", (model_id,))
@@ -81,7 +87,7 @@ def _queue(app: Container, model_id: int, status: str) -> None:
         unit = db.insert(
             "INSERT INTO units (model_id, unit_key, label, rank, commit_sha, status, reason_code, reason_text, created_at) "
             "VALUES (?, ?, ?, ?, 'abc', ?, ?, ?, ?)",
-            (model_id, key, key, rank, status if rank == 0 else "queued", *(reason if rank == 0 else (None, None)), now()),
+            (model_id, key, labels[key], rank, status if rank == 0 else "queued", *(reason if rank == 0 else (None, None)), now()),
         )
         for f in db.all("SELECT * FROM files WHERE model_id = ? AND unit_key = ? AND selected", (model_id, key)):
             done = f["size"] // 3 if status in ("downloading", "paused") and rank == 0 else 0

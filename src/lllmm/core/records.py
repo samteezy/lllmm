@@ -47,6 +47,10 @@ def rules_for(db: Database, settings: Settings, model_id: int | None) -> Selecti
     )
 
 
+def model_exists(db: Database, model_id: int) -> bool:
+    return db.one("SELECT 1 FROM models WHERE id = ?", (model_id,)) is not None
+
+
 def remote_file(row: Any) -> RemoteFile:
     return RemoteFile(row["path"], row["size"], FileHash(HashAlgo(row["hash_algo"]), row["hash"]))
 
@@ -54,6 +58,8 @@ def remote_file(row: Any) -> RemoteFile:
 def store_listing(db: Database, model_id: int, files: Sequence[RemoteFile]) -> None:
     """Record what the repo holds now. Files that are gone stay, marked as gone."""
     with db.tx():
+        if not model_exists(db, model_id):
+            return
         db.execute("UPDATE files SET upstream = 0 WHERE model_id = ?", (model_id,))
         for f in files:
             db.execute(
@@ -70,6 +76,9 @@ def reselect(db: Database, settings: Settings, model_id: int) -> list[Classified
     """Classify a model's files again and apply its rules. Call after the listing, the model's
     choices, a file's type or the block list changed, then refresh_model() or Syncer.plan()."""
     with db.tx():
+        # Long tasks go through many models, and the user may remove one meanwhile.
+        if not model_exists(db, model_id):
+            return []
         rows = db.all("SELECT * FROM files WHERE model_id = ? ORDER BY path", (model_id,))
         forced = {r["path"]: Category(r["category_override"]) for r in rows if r["category_override"]}
         # Files gone upstream keep their classification, but must not be chosen for a quant.
@@ -126,11 +135,12 @@ def set_local(
     algo: str | None = None,
     size: int | None = None,
     mtime_ns: int | None = None,
+    overwrite: bool = False,
 ) -> None:
     db.execute(
         "UPDATE files SET local_state = ?, local_hash = ?, local_hash_algo = ?, local_size = ?, "
-        "local_mtime_ns = ? WHERE id = ?",
-        (state, digest, algo, size, mtime_ns, file_id),
+        "local_mtime_ns = ?, overwrite = ? WHERE id = ?",
+        (state, digest, algo, size, mtime_ns, overwrite, file_id),
     )
 
 

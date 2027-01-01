@@ -8,8 +8,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from lllmm.core.storage import name_problem
 from lllmm.db import Database
 from lllmm.domain import (
+    Category,
     FileStatus,
     LocalState,
     ModelStatus,
@@ -62,11 +64,24 @@ _ORDER: tuple[tuple[FileStatus, ModelStatus], ...] = (
     (FileStatus.UPDATE_AVAILABLE, ModelStatus.INCOMPLETE),
 )
 
-_TEXT: dict[FileStatus, str] = {
-    FileStatus.CONFLICT: "{n} local file(s) were changed outside LLLMM. Choose what to do with them.",
-    FileStatus.MISSING_LOCAL: "{n} file(s) were removed outside LLLMM. Download them again or block them.",
-    FileStatus.NOT_DOWNLOADED: "{n} selected file(s) are not downloaded yet. Sync to get them.",
-    FileStatus.UPDATE_AVAILABLE: "{n} file(s) have a newer version. Sync to get it.",
+# For one file, and for several.
+_TEXT: dict[FileStatus, tuple[str, str]] = {
+    FileStatus.CONFLICT: (
+        "1 file was changed or put here outside LLLMM. Choose what to do with it.",
+        "{n} files were changed or put here outside LLLMM. Choose what to do with them.",
+    ),
+    FileStatus.MISSING_LOCAL: (
+        "1 file was removed outside LLLMM. Download it again or block it.",
+        "{n} files were removed outside LLLMM. Download them again or block them.",
+    ),
+    FileStatus.NOT_DOWNLOADED: (
+        "1 selected file is not downloaded yet. Sync to get it.",
+        "{n} selected files are not downloaded yet. Sync to get them.",
+    ),
+    FileStatus.UPDATE_AVAILABLE: (
+        "1 file has a newer version. Sync to get it.",
+        "{n} files have a newer version. Sync to get them.",
+    ),
 }
 
 
@@ -132,7 +147,7 @@ def model_status(
     def found(status: FileStatus, result: ModelStatus) -> tuple[ModelStatus, Reason | None]:
         text = _TEXT.get(status)
         if text is not None:
-            return result, Reason(str(status), text.format(n=counts[status]))
+            return result, Reason(str(status), text[counts[status] > 1].format(n=counts[status]))
         return result, first.get(status)
 
     for status, result in _ORDER[:3]:
@@ -197,6 +212,9 @@ def refresh_model(db: Database, model_id: int) -> None:
                     unit_reason=unit_reason,
                 )
             )
+            if status is FileStatus.NOT_SELECTED and row["category"] == Category.SMALL:
+                problem = name_problem(row["path"])
+                reason = Reason("bad_name", f"Cannot be stored. {problem}") if problem else None
             results.append((status, reason))
             code, text = (reason.code, reason.text) if reason else (None, None)
             if (status, code, text) != (row["status"], row["reason_code"], row["reason_text"]):

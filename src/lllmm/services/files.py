@@ -98,7 +98,9 @@ class Files:
             else {"code": r["reason_code"], "text": r["reason_text"]},
             "local_bytes": r["local_size"] if r["local_state"] in ("present", "conflict") else None,
             # For a kept file it is a note of what was declined, not the hash of what is on disk.
-            "local_hash": None if r["local_hash_algo"] == KEPT else r["local_hash"],
+            "local_hash": None
+            if r["local_hash_algo"] == KEPT or r["local_state"] == LocalState.ABSENT
+            else r["local_hash"],
         }
 
     def _rows(self, model_id: int, file_ids: list[int]) -> list[Any]:
@@ -126,10 +128,10 @@ class Files:
         refresh_model(self._db, model_id)
 
     def update_selection(self, model_id: int, patch: dto.SelectionPatch) -> None:
-        self._model(model_id)
         removed = [q.upper() for q in patch.get("remove_quants", [])]
         added = [q.upper() for q in patch.get("add_quants", [])]
         with self._syncer.lock, self._db.tx():
+            self._model(model_id)
             chosen = self._rows(model_id, patch.get("select_files", []))
             dropped = self._rows(model_id, patch.get("deselect_files", []))
             reselect(self._db, self._settings, model_id)
@@ -157,8 +159,8 @@ class Files:
         self._syncer.plan_later(model_id)
 
     def set_category(self, model_id: int, file_id: int, category: str | None) -> dto.File:
-        self._model(model_id)
         with self._syncer.lock, self._db.tx():
+            self._model(model_id)
             self._rows(model_id, [file_id])
             self._db.execute("UPDATE files SET category_override = ? WHERE id = ?", (category, file_id))
             self._reselect(model_id)
@@ -168,7 +170,7 @@ class Files:
     # Deleting
 
     def delete(self, model_id: int, request: dto.DeletionRequest) -> dto.DeletionResult:
-        model = self._model(model_id)
+        self._model(model_id)
         ids = request.get("file_ids")
         quant = request.get("quant")
         block = request.get("block", False)
@@ -176,10 +178,12 @@ class Files:
             raise InvalidInput("Say which files to delete, or which quant.")
         self._storage.require()
         quant = None if quant is None else quant.upper()
-        provider, repo = model["provider"], model["repo_id"]
         deleted = freed = 0
         failed: list[str] = []
         with self._syncer.lock:
+            # It may have been removed or renamed while we waited.
+            model = self._model(model_id)
+            provider, repo = model["provider"], model["repo_id"]
             # Settles which list chose which quant, so that the right one is dropped.
             self._reselect(model_id)
             rows = self._rows(model_id, ids or []) if quant is None else self._quant_rows(model_id, quant)
@@ -246,14 +250,14 @@ class Files:
     # Missing and conflicting files
 
     def resolve(self, model_id: int, request: dto.ResolveRequest) -> None:
-        model = self._model(model_id)
         self._storage.require()
         ids = [r["id"] for r in self._rows(model_id, request["file_ids"])]
         if request["action"] == "keep_local":
-            self._keep_local(model, ids)
+            self._keep_local(model_id, ids)
             self._syncer.plan_later(model_id)
             return
         with self._syncer.lock, self._db.tx():
+            model = self._model(model_id)
             rows = [
                 r for r in self._rows(model_id, ids)
                 if r["local_state"] in (LocalState.CONFLICT, LocalState.MISSING)
@@ -268,9 +272,9 @@ class Files:
         # Hashes what is in the way, which for a large file happens in the background.
         self._syncer.overwrite(model_id, [r["id"] for r in rows])
 
-    def _keep_local(self, model: Any, ids: list[int]) -> None:
-        model_id: int = model["id"]
+    def _keep_local(self, model_id: int, ids: list[int]) -> None:
         with self._syncer.lock:
+            model = self._model(model_id)
             rows = [r for r in self._rows(model_id, ids) if r["local_state"] == LocalState.CONFLICT]
             if not rows:
                 return
@@ -311,9 +315,9 @@ class Files:
         }
 
     def add_block(self, model_id: int, pattern: str) -> dto.BlockRule:
-        self._model(model_id)
         created = now()
         with self._syncer.lock:
+            self._model(model_id)
             with self._db.tx():
                 if self._db.scalar(
                     "SELECT count(*) FROM block_rules WHERE model_id = ? AND pattern = ?", (model_id, pattern)

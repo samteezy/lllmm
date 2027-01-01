@@ -9,6 +9,7 @@ import dataclasses
 import json
 import os
 import re
+from datetime import datetime, timedelta
 import threading
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
@@ -547,3 +548,30 @@ def test_phone_width_does_not_scroll_sideways(page: Page, serve: Serve, seeded: 
     for path in ("/models", f"/models/{model_id(seeded)}", "/downloads", "/activity", "/settings"):
         page.goto(url + path)
         assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0, path
+
+
+def test_choosing_a_quant_in_the_preview_adds_the_model(page: Page, serve: Serve, app: Container) -> None:
+    app.settings.update({"default_quants": [["Q1_NONE"]]})
+    page.goto(serve(app) + "/models")
+    page.get_by_label("Add models").fill("unsloth/gemma-3-4b-it-GGUF")
+    page.get_by_role("button", name="Preview").click()
+    preview = page.locator("#preview")
+    expect(preview).to_contain_text("Check this")
+    preview.get_by_label("Add this model").uncheck()
+    preview.get_by_label("Q4_K_M 2.5 GB").check()
+    expect(preview.get_by_label("Add this model")).to_be_checked()
+    preview.get_by_role("button", name="Download").click()
+    toast(page, "Added 1 model.")
+    assert app.models.detail(app.db.scalar("SELECT id FROM models"))["model"]["quants"] == ["Q4_K_M"]
+
+
+def test_days_are_calendar_days(page: Page, serve: Serve, seeded: Container) -> None:
+    model_id = seeded.db.scalar("SELECT id FROM models WHERE priority = 'normal' ORDER BY id")
+    check = seeded.models.detail(model_id)["model"]["next_check_at"]
+    assert check is not None
+    when = datetime.fromisoformat(check).astimezone()
+    early = when.replace(hour=0, minute=0) - timedelta(hours=5)
+    for moment, text in ((early - timedelta(days=1), "in 2 days"), (early - timedelta(days=0, hours=18), "tomorrow")):
+        page.clock.set_fixed_time(moment)
+        page.goto(serve(seeded) + f"/models/{model_id}")
+        expect(page.locator("#model-state")).to_contain_text(text)

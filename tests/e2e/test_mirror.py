@@ -14,6 +14,7 @@ import pytest
 from lllmm import dto
 from lllmm.config import Config
 from lllmm.container import Container, build
+from lllmm.core.storage import FileStorage
 from lllmm.domain import JobStatus
 from lllmm.web.app import create_app
 from tests.support.fakehub import FakeHub
@@ -426,3 +427,133 @@ def test_adopting_an_untracked_folder_keeps_matching_files(mirror: Mirror) -> No
     assert mirror.app.folders.untracked()["items"] == []
 
 
+
+
+def _edit(mirror: Mirror) -> tuple[int, dto.File]:
+    """The user changes their copy of the model, and a sync finds out."""
+    [model_id] = mirror.add(REPO)
+    (mirror.repo() / "model-Q4_K_M.gguf").write_bytes(MINE)
+    mirror.sync()
+    file = mirror.file(model_id, "model-Q4_K_M.gguf")
+    assert file["status"] == "conflict"
+    return model_id, file
+
+
+MINE = blob("my own", 5000)
+
+
+def test_cancelling_an_overwrite_gives_the_file_back(mirror: Mirror) -> None:
+    model_id, file = _edit(mirror)
+    mirror.hub.bytes_per_second = 400
+    mirror.app.files.resolve(model_id, {"action": "download", "file_ids": [file["id"]]})
+    eventually(lambda: mirror.app.db.scalar("SELECT count(*) FROM units WHERE status = 'downloading'"))
+    unit = mirror.app.db.scalar("SELECT id FROM units WHERE status = 'downloading'")
+    mirror.app.downloads.act_on_unit(unit, "cancel")
+    mirror.hub.bytes_per_second = None
+    assert mirror.file(model_id, "model-Q4_K_M.gguf")["status"] == "conflict"
+    mirror.sync()
+    assert mirror.disk()["model-Q4_K_M.gguf"] == MINE
+    # Asked again and left alone, it is replaced.
+    mirror.app.files.resolve(model_id, {"action": "download", "file_ids": [file["id"]]})
+    mirror.settle()
+    assert mirror.disk() == FILES
+    assert not mirror.app.db.scalar("SELECT count(*) FROM files WHERE overwrite")
+
+
+def test_an_overwrite_survives_a_restart_and_a_new_version(mirror: Mirror) -> None:
+    model_id, file = _edit(mirror)
+    mirror.hub.bytes_per_second = 400
+    mirror.app.files.resolve(model_id, {"action": "download", "file_ids": [file["id"]]})
+    eventually(lambda: mirror.app.db.scalar("SELECT count(*) FROM units WHERE status = 'downloading'"))
+    mirror.restart()
+    mirror.hub.bytes_per_second = None
+    mirror.hub.push(REPO, {**FILES, "model-Q4_K_M.gguf": Q4_NEW})
+    mirror.sync()
+    assert mirror.disk()["model-Q4_K_M.gguf"] == Q4_NEW
+
+
+def test_a_file_that_is_gone_or_unticked_is_not_overwritten_later(mirror: Mirror) -> None:
+    model_id, file = _edit(mirror)
+    mirror.hub.bytes_per_second = 400
+    mirror.app.files.resolve(model_id, {"action": "download", "file_ids": [file["id"]]})
+    mirror.hub.push(REPO, {k: v for k, v in FILES.items() if "Q4" not in k})
+    mirror.app.db.execute("UPDATE units SET status = 'done' WHERE status NOT IN ('done', 'cancelled')")
+    mirror.hub.bytes_per_second = None
+    mirror.sync()
+    assert mirror.file(model_id, "model-Q4_K_M.gguf")["status"] == "conflict"
+    mirror.hub.push(REPO, FILES)
+    mirror.sync()
+    assert mirror.disk()["model-Q4_K_M.gguf"] == MINE
+
+
+@pytest.mark.parametrize("how", ["kept", "conflict", "just now", "pending"])
+def test_removing_a_model_keeps_the_users_own_files(mirror: Mirror, how: str) -> None:
+    if how == "just now":
+        [model_id] = mirror.add(REPO)
+        (mirror.repo() / "model-Q4_K_M.gguf").write_bytes(MINE)
+    else:
+        model_id, file = _edit(mirror)
+        if how == "kept":
+            mirror.app.files.resolve(model_id, {"action": "keep_local", "file_ids": [file["id"]]})
+        elif how == "pending":
+            mirror.hub.bytes_per_second = 400
+            mirror.app.files.resolve(model_id, {"action": "download", "file_ids": [file["id"]]})
+    assert mirror.app.models.remove(model_id, True)["deleted_files"] == 2
+    assert mirror.disk() == {"model-Q4_K_M.gguf": MINE}
+    assert "Files changed or put there outside LLLMM and kept: 1." in mirror.activity()[0]
+    [left] = mirror.app.folders.untracked()["items"]
+    assert left["repo_id"] == REPO
+
+
+def test_a_backup_gone_upstream_is_known_again_after_the_wrong_folder(mirror: Mirror) -> None:
+    extra = {"NOTES.md": b"old notes", "model-Q8_0.gguf": blob("q8")}
+    mirror.hub.push(REPO, {**FILES, **extra})
+    [model_id] = mirror.add(REPO, selected=[*FILES, *extra])
+    # An old version, gone from the source, whose quant is not even ticked any more.
+    mirror.app.files.update_selection(model_id, {"remove_quants": ["Q8_0"]})
+    mirror.hub.push(REPO, {"model-Q4_K_M.gguf": Q4, "README.md": README})
+    mirror.sync()
+    (mirror.folder.parent / "other").mkdir()
+    mirror.hub.fail_next = 0
+    for folder in ("other", "llm"):
+        mirror.app.settings.update({"folder": folder})
+        eventually(lambda: not mirror.app.db.get_setting("rescan_needed"))
+        mirror.settle()
+    assert mirror.disk() == {**FILES, **extra}
+    for path in ("mmproj-model-F16.gguf", "NOTES.md", "model-Q8_0.gguf"):
+        row = mirror.app.db.one("SELECT * FROM files WHERE path = ?", (path,))
+        assert row is not None and row["local_state"] == "present", path
+    assert mirror.app.models.remove(model_id, True)["deleted_files"] == 5
+    assert mirror.disk() == {}
+
+
+def test_a_model_removed_during_a_rescan_does_not_stop_it(
+    mirror: Mirror, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mirror.hub.push("acme/other", {"o-Q4_K_M.gguf": blob("other")})
+    _, other = mirror.add(REPO, "acme/other")
+    shutil.copytree(mirror.folder, mirror.folder.parent / "new", copy_function=shutil.copyfile)
+    hash_file = FileStorage.hash_file
+    removed: list[int] = []
+
+    def remove_first(self: FileStorage, *args: Any) -> Any:
+        if not removed:
+            removed.append(other)
+            mirror.app.models.remove(other, False)
+        return hash_file(self, *args)
+
+    monkeypatch.setattr(FileStorage, "hash_file", remove_first)
+    mirror.app.settings.update({"folder": "new"})
+    eventually(lambda: not mirror.app.db.get_setting("rescan_needed"))
+    assert removed
+    assert not mirror.app.db.scalar("SELECT count(*) FROM jobs WHERE status = 'failed'")
+
+
+def test_a_small_file_with_an_impossible_name_holds_nothing_up(mirror: Mirror) -> None:
+    mirror.hub.push(REPO, {**FILES, "odd\\name.txt": b"x"})
+    [model_id] = mirror.add(REPO)
+    assert mirror.disk() == FILES
+    assert mirror.model(model_id)["status"] == "up_to_date"
+    odd = mirror.file(model_id, "odd\\name.txt")
+    assert odd["status"] == "not_selected"
+    assert odd["reason"] is not None and "Cannot be stored" in odd["reason"]["text"]

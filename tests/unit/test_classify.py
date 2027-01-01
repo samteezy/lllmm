@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from collections import Counter
 
 import pytest
@@ -333,3 +334,14 @@ def test_kind_of_unusual_repos() -> None:
     assert kind(classify([remote("model.safetensors"), remote("mmproj-F16.gguf")])) is ModelKind.SAFETENSORS
     assert kind(classify([remote("model.onnx")])) is ModelKind.OTHER
     assert kind([]) is ModelKind.OTHER
+
+
+def test_a_part_count_from_a_file_name_is_not_trusted() -> None:
+    files = classify([remote(f"x{n}-Q4_K_M-000001-of-999999.gguf") for n in range(40)])
+    started = time.process_time()
+    missing = missing_parts(files)
+    assert time.process_time() - started < 1
+    assert len(missing) == 40
+    assert all(parts == list(range(2, 13)) for parts in missing.values())
+    endless = "x.gguf.part1of" + "9" * 5000
+    assert classify([remote(endless)])[0].part_count is None

@@ -113,4 +113,4 @@ class Database:
         conn: sqlite3.Connection | None = getattr(self._local, "conn", None)
         if conn is not None:
             conn.close()
-        self._local = threading.local()
+            del self._local.conn

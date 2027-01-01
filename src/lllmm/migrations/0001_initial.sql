@@ -51,6 +51,7 @@ CREATE TABLE files (
     local_hash_algo   TEXT,
     local_size        INTEGER,
     local_mtime_ns    INTEGER,
+    overwrite         INTEGER NOT NULL DEFAULT 0, -- the user's own file, which a download may replace
     status            TEXT NOT NULL DEFAULT 'not_selected', -- derived
     reason_code       TEXT,
     reason_text       TEXT,

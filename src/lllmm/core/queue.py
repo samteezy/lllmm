@@ -201,7 +201,8 @@ class UnitQueue:
                 if any(row["status"] == UnitStatus.SWAPPING for row in affected):
                     return None
                 for row in others:
-                    self._cancel(row["id"])
+                    # The new download takes over the files, and the user's say with them.
+                    self._cancel(row["id"], give_back=False)
                 if existing is None:
                     unit_id = self._insert(request, files, removes)
                 else:
@@ -334,10 +335,21 @@ class UnitQueue:
                     "Files are being replaced and that cannot finish yet. Check the model folder."
                 )
 
-    def _cancel(self, unit_id: int) -> None:
+    def _cancel(self, unit_id: int, *, give_back: bool = True) -> None:
         status = self._status(unit_id)
         if status in OPEN_UNIT_STATUSES:
-            self._move(unit_id, UnitStatus.CANCELLED)
+            with self._db.tx():
+                if give_back:
+                    # The user let this download replace their own files. Without it, those are
+                    # in conflict again, so that a later sync does not replace them.
+                    self._db.execute(
+                        "UPDATE files SET local_state = 'conflict', local_hash = NULL, "
+                        "local_hash_algo = NULL, overwrite = 0 WHERE overwrite AND local_state = 'present' "
+                        "AND model_id = (SELECT model_id FROM units WHERE id = ?) "
+                        "AND path IN (SELECT path FROM unit_files WHERE unit_id = ?)",
+                        (unit_id, unit_id),
+                    )
+                self._move(unit_id, UnitStatus.CANCELLED)
             self._discard(unit_id)
 
     def _discard(self, unit_id: int) -> None:
@@ -806,7 +818,7 @@ class UnitQueue:
         with self._db.tx():
             if isinstance(error, _Blocked):
                 self._db.execute(
-                    "UPDATE files SET local_state = 'conflict' WHERE model_id = ? AND path = ?",
+                    "UPDATE files SET local_state = 'conflict', overwrite = 0 WHERE model_id = ? AND path = ?",
                     (unit["model_id"], error.path),
                 )
                 self._fail(unit, Reason("conflict", error.text))
@@ -1008,7 +1020,7 @@ class UnitQueue:
                 local = found[entry["path"]]
                 self._db.execute(
                     "UPDATE files SET local_state = ?, local_hash = ?, local_hash_algo = ?, "
-                    "local_size = ?, local_mtime_ns = ? WHERE model_id = ? AND path = ?",
+                    "local_size = ?, local_mtime_ns = ?, overwrite = 0 WHERE model_id = ? AND path = ?",
                     (
                         "present" if local else "missing", entry["hash"], entry["algo"], entry["size"],
                         local.mtime_ns if local else None, model_id, entry["path"],
@@ -1019,7 +1031,7 @@ class UnitQueue:
                     break
                 self._db.execute(
                     "UPDATE files SET local_state = 'absent', local_hash = NULL, local_hash_algo = NULL, "
-                    "local_size = NULL, local_mtime_ns = NULL WHERE model_id = ? AND path = ?",
+                    "local_size = NULL, local_mtime_ns = NULL, overwrite = 0 WHERE model_id = ? AND path = ?",
                     (model_id, path),
                 )
             self._db.execute("UPDATE models SET last_changed_at = ? WHERE id = ?", (now(), model_id))
@@ -1075,7 +1087,7 @@ class UnitQueue:
                 )
             if conflict is not None:
                 self._db.execute(
-                    "UPDATE files SET local_state = 'conflict' WHERE model_id = ? AND path = ?",
+                    "UPDATE files SET local_state = 'conflict', overwrite = 0 WHERE model_id = ? AND path = ?",
                     (unit["model_id"], conflict),
                 )
             self._db.execute("UPDATE units SET journal = NULL WHERE id = ?", (unit_id,))

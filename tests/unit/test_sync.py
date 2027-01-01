@@ -639,7 +639,8 @@ def test_after_a_folder_change_nothing_is_missing(world: World) -> None:
     assert states["m-Q4_K_M.gguf"][0] == "present"
     # Not ours in this folder, so removing the model never deletes it.
     assert states["mmproj-F16.gguf"] == ("conflict", None)
-    assert states["README.md"] == ("absent", None)
+    # The hash stays, so that the file is known again if the old folder comes back.
+    assert states["README.md"] == ("absent", sha(GGUF["README.md"]))
     assert world.units() == {"Config and small files": ["README.md"]}
     assert not world.db.get_setting("rescan_needed")
 

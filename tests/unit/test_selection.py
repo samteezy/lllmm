@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 
 import pytest
 
 from lllmm.core.classify import classify
-from lllmm.core.selection import select
+from lllmm.core.selection import _matcher, select  # pyright: ignore[reportPrivateUsage]
 from lllmm.domain import Category, ClassifiedFile, FileHash, HashAlgo, RemoteFile
 from lllmm.interfaces import Selection, SelectionRules
 from tests.support import listings
@@ -301,3 +302,35 @@ def test_ticking_a_copy_brings_its_config() -> None:
 def test_nothing_recognised_selects_nothing_and_does_not_complain() -> None:
     chosen = select(files_of("model.onnx"), RULES)
     assert not chosen.selected and chosen.problem is None
+
+
+@pytest.mark.parametrize(
+    ("pattern", "path", "hit"),
+    [
+        ("*.gguf", "a/b.gguf", True),
+        ("*.gguf", "a/b.gguf2", False),
+        ("a*b*c", "a-b-b-c", True),
+        ("a*b*c", "a-c-b", False),
+        ("*ab*ab", "ab-ab-ab", True),
+        ("*ab*ab", "ab", False),
+        ("a**c", "ac", True),
+        ("Old?/*", "Old1/x\ny", True),
+        ("*", "", True),
+        ("x.y", "xzy", False),
+        ("*a" * 30 + "*b", "a" * 200, False),
+    ],
+)
+def test_block_patterns(pattern: str, path: str, hit: bool) -> None:
+    started = time.process_time()
+    matcher = _matcher([pattern])
+    assert matcher is not None
+    assert bool(matcher.fullmatch(path)) is hit
+    assert time.process_time() - started < 1
+
+
+def test_a_long_list_of_missing_parts_is_cut_short() -> None:
+    hash_ = FileHash(HashAlgo.SHA256, "0" * 64)
+    files = classify([RemoteFile("m-Q4_K_M-00001-of-00500.gguf", 1000, hash_)])
+    problem = select(files, RULES).problem
+    assert problem is not None
+    assert "part 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 and more of 500 is not there" in problem.text

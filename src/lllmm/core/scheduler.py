@@ -25,6 +25,8 @@ KEEP_DAYS = 3
 """How long previews and finished jobs stay."""
 _AGAIN_AFTER = 900.0
 """Seconds before a job that did not get through is submitted again."""
+_LONGEST_WAIT = 6 * 3600.0
+"""The wait doubles each time models could not be checked, up to this."""
 _CLEAN_EVERY = 3600.0
 _NAMES = ("high", "normal")
 
@@ -78,6 +80,8 @@ class Scheduler:
         self._zone = zone
         self._tick = tick
         self._submitted: dict[str, float] = {}
+        self._unchecked: dict[str, tuple[date, int, list[int]]] = {}
+        """By schedule: the run's day, how often it was tried, and the models still to check."""
         self._cleaned: float | None = None
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
@@ -126,7 +130,10 @@ class Scheduler:
             stored = date.fromisoformat(state["day"])
             # Overdue: it runs as soon as it can.
             if done > stored:
-                return iso(datetime.fromtimestamp(moment, UTC))
+                again = moment
+                if self._held_back(name, moment):
+                    again = self._submitted[name] + self._wait_of(name)
+                return iso(datetime.fromtimestamp(again, UTC))
             done = stored
         return iso(datetime.fromtimestamp(next_time(schedule, done, moment, self._zone), UTC))
 
@@ -142,7 +149,11 @@ class Scheduler:
     def _held_back(self, name: str, moment: float) -> bool:
         last = self._submitted.get(name)
         # abs: a clock set back must not hold things up until it has caught up.
-        return last is not None and abs(moment - last) < _AGAIN_AFTER
+        return last is not None and abs(moment - last) < self._wait_of(name)
+
+    def _wait_of(self, name: str) -> float:
+        tries = self._unchecked[name][1] if name in self._unchecked else 1
+        return min(_AGAIN_AFTER * 2 ** min(tries - 1, 10), _LONGEST_WAIT)
 
     def _run_if_due(self, name: str, moment: float) -> None:
         schedule = self._settings.value(f"schedule_{name}")
@@ -170,13 +181,23 @@ class Scheduler:
                 (Priority.HIGH,),
             )
         ]
+        # After a run in which some models could not be checked, only those are tried again.
+        day, tries, left = self._unchecked.get(name, (due, 0, ids))
+        if day != due:
+            tries, left = 0, ids
+        ids = [i for i in ids if i in set(left)]
         if not ids:
+            self._unchecked.pop(name, None)
             self._done(key, schedule, due)
             return
 
         def work(ctx: JobContext) -> None:
             # Raises when it is held or stopped, so the run is then not counted as done.
-            self._syncer.sync_models(ids, ctx)
+            failed = self._syncer.sync_models(ids, ctx)
+            if failed:
+                self._unchecked[name] = (due, tries + 1, failed)
+                return
+            self._unchecked.pop(name, None)
             self._done(key, schedule, due)
 
         self._submitted[name] = moment

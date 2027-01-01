@@ -10,7 +10,7 @@ from typing import Any
 from lllmm import dto
 from lllmm.core import classify, selection
 from lllmm.core.gate import ProviderGate
-from lllmm.core.records import create_model, find_model, rules_for
+from lllmm.core.records import KEPT, create_model, find_model, rules_for
 from lllmm.core.scheduler import Scheduler
 from lllmm.core.sync import ModelSyncer
 from lllmm.db import Database, now
@@ -25,6 +25,7 @@ from lllmm.domain import (
     InvalidRef,
     JobKind,
     LllmmError,
+    LocalState,
     ModelKind,
     ModelStatus,
     NotFound,
@@ -34,7 +35,7 @@ from lllmm.domain import (
     RepoInfo,
     UpstreamState,
 )
-from lllmm.interfaces import DownloadQueue, JobContext, Jobs, Provider, Space, Storage
+from lllmm.interfaces import DownloadQueue, JobContext, Jobs, LocalFile, Provider, Space, Storage
 from lllmm.services.activity import record
 from lllmm.services.settings import Settings
 
@@ -57,6 +58,16 @@ SELECT m.*,
       AND (f.selected OR f.local_state = 'present')) AS quants
 FROM models m
 """
+
+
+def _is_ours(row: Any, found: LocalFile) -> bool:
+    """The file on disk is the one we downloaded or verified, not one the user changed or chose."""
+    return (
+        row["local_state"] == LocalState.PRESENT
+        and row["local_hash_algo"] not in (None, KEPT)
+        and not row["overwrite"]
+        and (found.size, found.mtime_ns) == (row["local_size"], row["local_mtime_ns"])
+    )
 
 
 def like(text: str) -> str:
@@ -365,23 +376,26 @@ class Models:
         return self._model(self._row(model_id))
 
     def remove(self, model_id: int, delete_files: bool) -> dto.DeletionResult:
-        model = self._row(model_id)
         if delete_files:
             self._storage.require()
         deleted = freed = 0
         with self._syncer.lock:
+            model = self._row(model_id)
             self._queue.cancel_files(model_id)
-            kept = 0
+            kept = own = 0
             if delete_files:
                 provider, repo = model["provider"], model["repo_id"]
-                # Only what we downloaded or verified. Anything else stays and shows as untracked.
+                # Only what we downloaded or verified. The user's own files stay and show as untracked.
                 for row in self._db.all(
-                    "SELECT path FROM files WHERE model_id = ? AND local_state != 'absent' "
-                    "AND local_hash IS NOT NULL ORDER BY path",
+                    "SELECT * FROM files WHERE model_id = ? AND local_state != 'absent' ORDER BY path",
                     (model_id,),
                 ):
                     try:
-                        there = self._storage.stat(provider, repo, row["path"]) is not None
+                        found = self._storage.stat(provider, repo, row["path"])
+                        there = found is not None
+                        if found is not None and not _is_ours(row, found):
+                            own += 1
+                            continue
                         freed += self._storage.delete(provider, repo, [row["path"]])
                         deleted += there
                     except (InvalidInput, Conflict, OSError):
@@ -391,6 +405,7 @@ class Models:
                     self._db,
                     ActivityKind.MODEL_REMOVED,
                     "Removed. " + (f"{deleted} files deleted." if delete_files else "Files are kept.")
+                    + (f" Files changed or put there outside LLLMM and kept: {own}." if own else "")
                     + (f" {kept} could not be deleted." if kept else ""),
                     model_id=model_id,
                 )  # fmt: skip
@@ -426,11 +441,11 @@ class Models:
         for model_id in ids or []:
             self._row(model_id)
         key = "all" if ids is None else ",".join(str(i) for i in ids)
-        return self._jobs.get(
-            self._jobs.submit(
-                JobKind.SYNC, lambda ctx: self._syncer.sync_models(ids, ctx), dedupe_key=f"sync:{key}"
-            )
-        )
+
+        def work(ctx: JobContext) -> None:
+            self._syncer.sync_models(ids, ctx)
+
+        return self._jobs.get(self._jobs.submit(JobKind.SYNC, work, dedupe_key=f"sync:{key}"))
 
     def start_rescan(self) -> dto.Job:
         return self._jobs.get(self._jobs.submit(JobKind.RESCAN, self._syncer.rescan, dedupe_key="rescan"))
