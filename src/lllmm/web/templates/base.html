@@ -15,7 +15,7 @@
     {% if status is defined %}
     <nav aria-label="Main">
       {% for endpoint, label in [("pages.models", "Models"), ("pages.downloads", "Downloads"), ("pages.activity", "Activity"), ("pages.settings", "Settings")] %}
-        <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == "pages.models" and request.endpoint == "pages.model") %} aria-current="page"{% endif %}>{{ label }}</a>
+        <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == "pages.models" and request.endpoint == "pages.model") or (endpoint == "pages.settings" and request.endpoint == "pages.sharing") %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
     <div id="summary" data-live{% if active %} data-active{% endif %}>

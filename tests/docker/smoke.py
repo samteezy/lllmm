@@ -137,6 +137,20 @@ def default_ids_stop_and_restart(models: Path) -> None:
     stop(app)
 
 
+def serves_files_on_its_own_port(models: Path) -> None:
+    app = start(volume(), f"{models}:/models", "-e", "PUID=1000", "-e", "PGID=1000")
+    script = """
+import urllib.error, urllib.request as u
+try:
+    u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:8485/api/models/a/b', timeout=5)
+except urllib.error.HTTPError as error:
+    print(error.code, error.headers['X-Error-Message'])
+"""
+    answer = docker("exec", app, "python", "-c", script)
+    assert answer == "403 Serving files is turned off in LLLMM.", answer
+    stop(app)
+
+
 def ids_of_the_folder(_: Path) -> None:
     share = volume()
     in_volume(share, "touch /config/keep && chown 1026:100 /config && chmod 755 /config")
@@ -212,7 +226,7 @@ def main() -> None:
         before = snapshot(models)
         try:
             for step in (
-                default_ids_stop_and_restart, ids_of_the_folder, chosen_ids, unwritable_models,
+                default_ids_stop_and_restart, serves_files_on_its_own_port, ids_of_the_folder, chosen_ids, unwritable_models,
                 root_and_other_users,
             ):  # fmt: skip
                 step(models)

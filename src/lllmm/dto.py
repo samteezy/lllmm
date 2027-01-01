@@ -310,6 +310,47 @@ class SelectionPatch(TypedDict):
     deselect_files: NotRequired[list[int]]
 
 
+class RefusedClient(TypedDict):
+    address: str
+    at: str
+
+
+class Sharing(TypedDict):
+    """Serving the mirrored files to other machines. Never contains the keys."""
+
+    enabled: bool
+    allowed: list[str]
+    keys: list[ShareKey]
+    port: int
+    gateway: str | None
+    last_refused: RefusedClient | None
+    warnings: list[str]
+
+
+class ShareKey(TypedDict):
+    id: int
+    name: str
+    created_at: str
+
+
+class NewShareKey(TypedDict):
+    """The only answer that contains the key itself."""
+
+    id: int
+    name: str
+    created_at: str
+    key: str
+
+
+class ShareKeyRequest(TypedDict):
+    name: str
+
+
+class SharingPatch(TypedDict):
+    enabled: NotRequired[bool]
+    allowed: NotRequired[list[str]]
+
+
 class SpeedWindow(TypedDict):
     """When another speed limit applies. Local time."""
 

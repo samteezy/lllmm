@@ -27,11 +27,12 @@ ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     LLLMM_CONFIG_DIR=/config \
     LLLMM_MODELS_DIR=/models \
-    LLLMM_PORT=8484
+    LLLMM_PORT=8484 \
+    LLLMM_SHARE_PORT=8485
 RUN mkdir /config /models
 WORKDIR /app
 VOLUME ["/config", "/models"]
-EXPOSE 8484
+EXPOSE 8484 8485
 # An empty ProxyHandler, so that proxy variables never apply to the check of the app itself.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD ["python", "-c", "import os, urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:' + os.environ.get('LLLMM_PORT', '8484') + '/api/v1/status', timeout=8)"]

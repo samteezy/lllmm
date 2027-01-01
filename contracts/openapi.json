@@ -145,6 +145,128 @@
         }
       }
     },
+    "/sharing": {
+      "get": {
+        "operationId": "getSharing",
+        "summary": "Serving files to other machines",
+        "tags": [
+          "settings"
+        ],
+        "description": "Who may download the mirrored files from this machine, on a separate port.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sharing"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateSharing",
+        "summary": "Change who may download files",
+        "tags": [
+          "settings"
+        ],
+        "description": "Only the fields you send change. Turning it on needs a key and at least one allowed address.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharingPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sharing"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sharing/keys": {
+      "post": {
+        "operationId": "addShareKey",
+        "summary": "Create a key",
+        "tags": [
+          "settings"
+        ],
+        "description": "One for each machine, so that one can be deleted alone. The key itself is only in this answer.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareKeyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewShareKey"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/sharing/keys/{key_id}": {
+      "delete": {
+        "operationId": "removeShareKey",
+        "summary": "Delete a key",
+        "tags": [
+          "settings"
+        ],
+        "description": "It stops working at once.",
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/folders": {
       "get": {
         "operationId": "listFolders",
@@ -3012,6 +3134,170 @@
             "description": "Write-only. null removes it.",
             "minLength": 1,
             "maxLength": 512
+          }
+        }
+      },
+      "RefusedClient": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "address",
+          "at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ShareKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "NewShareKey": {
+        "type": "object",
+        "description": "The only answer that contains the key itself.",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "key"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "key": {
+            "type": "string"
+          }
+        }
+      },
+      "ShareKeyRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Such as the machine that will use it.",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "Sharing": {
+        "type": "object",
+        "description": "Serving the mirrored files to other machines. Never contains the keys.",
+        "additionalProperties": false,
+        "required": [
+          "enabled",
+          "allowed",
+          "keys",
+          "port",
+          "gateway",
+          "last_refused",
+          "warnings"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 100,
+            "description": "IP addresses and subnets, such as 192.168.1.20 or 192.168.1.0/24."
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareKey"
+            }
+          },
+          "port": {
+            "type": "integer",
+            "description": "Inside the container."
+          },
+          "gateway": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The app's default gateway. If clients appear to come from it, the allowed addresses cannot tell them apart."
+          },
+          "last_refused": {
+            "description": "The last client whose address was not allowed, since the app started.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefusedClient"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SharingPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 100,
+            "description": "IP addresses and subnets, such as 192.168.1.20 or 192.168.1.0/24."
           }
         }
       },

@@ -8,7 +8,7 @@ It runs in Docker on a NAS and checks on a schedule for files that changed.
 - It does not run, test, chat with or benchmark models.
 - It does not convert, quantize or merge files, and does not apply LoRA adapters.
 - It does not search Hugging Face or recommend models.
-- It does not serve files to other tools, and does not upload.
+- It does not upload. Serving the files to other machines is optional, and read-only.
 - It does not mirror datasets or sources other than Hugging Face.
 - It sends no notifications outside the web page.
 
@@ -80,6 +80,61 @@ If you chose a subfolder, it comes before `huggingface`.
 
 To get one back, copy it with File Station or over your network share. Copy it; do not move or edit
 it in place, or LLLMM reports it as missing or as a conflict.
+
+## Serve files to other machines
+
+Other machines on your network can download the mirrored files from LLLMM, without an SMB or NFS
+share. This is off by default. To turn it on, go to Settings > "Serve files to other machines":
+
+1. Create a key for each machine and copy it. It is shown only once. You can delete a key at any time,
+   and the others keep working. They are not the password of the web page.
+2. Enter the IP addresses or subnets that may download, and tick "Serve files to these addresses".
+
+Files are served on their own port, 8485. If you installed LLLMM before version 0.2.0, add this line
+under `ports` in the compose file and build the project again:
+
+```yaml
+      - "8485:8485"
+```
+
+Then, on the other machine:
+
+```sh
+export HF_ENDPOINT=http://NAS:8485
+export HF_TOKEN=key-of-this-machine
+hf download owner/repo
+```
+
+This was tested with the `hf` command line (huggingface_hub 2.9) and with `-hf` in llama.cpp. Good to
+know:
+
+- Only complete files that passed their hash check are served. Files that you kept although they
+  differ from Hugging Face are not.
+- Only the `main` revision is served, and only the files that are mirrored. It has a commit ID of its
+  own, not the one from Hugging Face.
+- An interrupted download can be resumed.
+
+### Allowed addresses
+
+Allow as few addresses as you can. Single addresses are best, if your router always gives those
+machines the same ones. `192.168.1.0/24` is your whole network, if its addresses start with
+`192.168.1`. Never use `0.0.0.0/0`: it is everyone.
+
+With Docker's default network, some hosts make every client appear to come from Docker's own gateway,
+such as `172.17.0.1`. The list cannot tell machines apart then. The settings page shows the address
+it sees for you, and the last one it refused. If that is the gateway, do one of these:
+
+- Use the host's network: in the compose file, replace the `ports` section with `network_mode: host`.
+  If port 8484 or 8485 is taken on the NAS, choose others with `LLLMM_PORT` and `LLLMM_SHARE_PORT`.
+- Allow the gateway's address, and limit port 8485 to certain machines in the firewall of the NAS
+  (DSM: Control Panel > Security > Firewall). Do not do only the first half: that allows everyone.
+
+### HTTPS
+
+Over plain HTTP the keys are not encrypted, so anyone who can listen in on your network can read them. Use
+this only on a network you trust, or put a reverse proxy with HTTPS in front of port 8485 (DSM: Control
+Panel > Login Portal > Advanced > Reverse Proxy), and use its `https://` address as `HF_ENDPOINT`.
+LLLMM then sees only the proxy's address, so allow that one and limit who can reach the proxy.
 
 ## Password and token
 

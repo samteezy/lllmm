@@ -15,6 +15,8 @@ class Config:
     share: Path
     """The mounted share. The mirror folder is this or a folder below it."""
     port: int = 8484
+    share_port: int = 8485
+    """Where other machines download the mirrored files, if that is turned on."""
     password: str | None = field(default=None, repr=False)
     hosts: tuple[str, ...] = ()
     """Extra host names the app answers to, besides IP addresses and local names."""
@@ -28,6 +30,7 @@ class Config:
             config_dir=Path(env.get("LLLMM_CONFIG_DIR", "/config")),
             share=Path(env.get("LLLMM_MODELS_DIR", "/models")),
             port=int(env.get("LLLMM_PORT", "8484")),
+            share_port=int(env.get("LLLMM_SHARE_PORT", "8485")),
             password=env.get("LLLMM_PASSWORD") or None,
             hosts=tuple(h.strip().lower() for h in env.get("LLLMM_HOSTS", "").split(",") if h.strip()),
             hf_token=env.get("HF_TOKEN", "").strip() or None,

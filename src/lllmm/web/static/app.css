@@ -241,3 +241,5 @@ dialog p { white-space: pre-line; overflow-wrap: anywhere; }
 
 [data-form="login"] { display: flex; flex-direction: column; align-items: stretch; gap: 8px; max-width: 320px; }
 [data-form="login"] button { align-self: flex-start; }
+pre { background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 8px 12px; overflow-x: auto; }
+pre code { overflow-wrap: normal; }

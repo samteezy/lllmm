@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, cast
 from urllib.parse import urlencode
 
@@ -211,6 +212,16 @@ class Pages:
             settings=self.app.settings.get(),
             share=self.app.config.share,
             untracked=self.app.folders.untracked(),
+            sharing=self.app.sharing.get(),
+        )
+
+    def sharing(self) -> str:
+        return self.render(
+            "sharing.html",
+            sharing=self.app.sharing.get(),
+            seen=request.remote_addr,
+            # Without the port. An IPv6 address keeps its brackets.
+            host=re.sub(r":[0-9]+$", "", request.host),
         )
 
 
@@ -238,6 +249,7 @@ def register(app: Flask, container: Container, contract: Contract, auth: Auth) -
         ("/downloads", views.downloads),
         ("/activity", views.activity),
         ("/settings", views.settings),
+        ("/settings/sharing", views.sharing),
     ):
         pages.add_url_rule(rule, view_func=view)
     app.register_blueprint(pages)

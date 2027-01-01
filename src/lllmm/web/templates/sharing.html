@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Serve files{% endblock %}
+{% block main %}
+<p class="crumb"><a href="{{ url_for('pages.settings') }}">Settings</a></p>
+<h1>Serve files to other machines</h1>
+<div class="settings">
+  <section aria-labelledby="h-serve">
+    <h2 id="h-serve" class="hidden">Serving</h2>
+    <p>Other machines on your network can download the mirrored files from port {{ sharing.port }}, with the same addresses as on Hugging Face. They can only read. Only complete files that passed their hash check are served.</p>
+    <div id="sharing-state" data-live>
+      <p>Serving files is <strong>{{ "on" if sharing.enabled else "off" }}</strong>. {{ "There is no key, so nobody can download." if not sharing["keys"] }}</p>
+      {% for text in sharing.warnings %}<p class="warning">{{ text }}</p>{% endfor %}
+      {% if seen == sharing.gateway %}
+        <p class="warning">The app sees your address as {{ seen }}, which is its own gateway and probably not your computer. Docker, or a reverse proxy, may be hiding the real addresses. If it does the same for other machines, the list below cannot tell them apart. The README explains what to do.</p>
+      {% else %}
+        <p class="hint">The app sees your address as {{ seen }}.</p>
+      {% endif %}
+      {% if sharing.last_refused %}
+        <p class="hint">Last refused: {{ sharing.last_refused.address }}, {{ m.when(sharing.last_refused.at) }}.{% if sharing.last_refused.address == sharing.gateway %} This is the app's own gateway, so the real address is hidden.{% endif %}</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section aria-labelledby="h-keys">
+    <h2 id="h-keys">Keys</h2>
+    <p class="hint">Give each machine its own key. You can then delete one without changing the others. They are not the password of this page.</p>
+    <div id="share-keys" data-live>
+      {% if sharing["keys"] %}
+        <table class="stack">
+          <thead><tr><th scope="col">Name</th><th scope="col">Created</th><th scope="col"><span class="hidden">Actions</span></th></tr></thead>
+          <tbody>
+            {% for key in sharing["keys"] %}
+              <tr data-key="k{{ key.id }}">
+                <th scope="row" class="name" data-label="Name"><span class="cut" title="{{ key.name }}">{{ key.name }}</span></th>
+                <td data-label="Created">{{ m.when(key.created_at) }}</td>
+                <td class="actions"><button type="button" data-action="delete-key" data-id="{{ key.id }}" data-name="{{ key.name }}" aria-label="Delete {{ key.name }}">Delete</button></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="empty">No keys yet.</p>
+      {% endif %}
+    </div>
+    <form data-form="key" method="post">
+      <div class="row">
+        <label for="key-name">New key for</label>
+        <input id="key-name" name="name" required maxlength="64" autocomplete="off" placeholder="Name of the machine">
+        <button>Create key</button>
+      </div>
+      <p class="error" data-error role="alert" hidden></p>
+    </form>
+    <div data-new-key role="status" hidden>
+      <p>Key for <strong data-key-name></strong>. Copy it now. It is not shown again.</p>
+      <p><output data-key-text></output></p>
+    </div>
+    {% if not status.login_required %}<p class="warning">This web page has no password, so anyone on your network can open it and create a key. Set LLLMM_PASSWORD to prevent that.</p>{% endif %}
+  </section>
+
+  <section aria-labelledby="h-allowed">
+    <h2 id="h-allowed">Access</h2>
+    <form data-form="sharing" method="post">
+      <label for="allowed">Allowed IP addresses and subnets, one per line</label>
+      <textarea id="allowed" name="allowed" rows="4" spellcheck="false" autocomplete="off" placeholder="192.168.1.20&#10;192.168.1.0/24">{{ sharing.allowed|join("\n") }}</textarea>
+      <p class="hint">Use single addresses where you can, and give those machines a fixed address in your router. 192.168.1.0/24 is every address from 192.168.1.0 to 192.168.1.255. Do not use wide ranges such as 0.0.0.0/0, which is everyone.</p>
+      <p><label class="check"><input type="checkbox" name="enabled"{% if sharing.enabled %} checked{% endif %}> Serve files to these addresses</label></p>
+      <p class="error" data-error role="alert" hidden></p>
+      <p><button class="primary">Save</button></p>
+    </form>
+  </section>
+
+  <section aria-labelledby="h-use">
+    <h2 id="h-use">Use it from another machine</h2>
+    <pre><code>export HF_ENDPOINT=http://{{ host }}:{{ sharing.port }}
+export HF_TOKEN=key-of-this-machine
+hf download owner/repo</code></pre>
+    <p class="hint">Port {{ sharing.port }} must be listed under "ports" in the compose file. If you gave it another number there, use that one. Keys are not encrypted over plain HTTP: use them only on a network you trust, or put an HTTPS reverse proxy in front.</p>
+  </section>
+</div>
+{% endblock %}

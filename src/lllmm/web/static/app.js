@@ -526,6 +526,22 @@ const forms = {
       reserve_bytes: bytes(form.elements.reserve),
     });
   },
+  async sharing(form) {
+    const allowed = form.elements.allowed.value.split("\n").map((line) => line.trim()).filter(Boolean);
+    const saved = await api("PATCH", "/sharing", { allowed, enabled: form.elements.enabled.checked });
+    form.elements.allowed.value = saved.allowed.join("\n");
+    toast("Saved.");
+    await changed();
+  },
+  async key(form) {
+    const made = await api("POST", "/sharing/keys", { name: form.elements.name.value });
+    const shown = $("[data-new-key]");
+    $("[data-key-name]", shown).textContent = made.name;
+    $("[data-key-text]", shown).textContent = made.key;
+    shown.hidden = false;
+    form.reset();
+    await changed();
+  },
   async token(form) {
     await saveSettings({ hf_token: form.elements.hf_token.value });
     location.reload();
@@ -710,6 +726,19 @@ const actions = {
     await api("PATCH", "/settings", { hf_token: null });
     location.reload();
   }),
+  "delete-key": (button) => {
+    const { id, name } = button.dataset;
+    ask({
+      title: `Delete the key ${name}?`,
+      text: "Machines that use it cannot download any more. Other keys keep working.",
+      button: "Delete key",
+      danger: true,
+      work: async () => {
+        await api("DELETE", `/sharing/keys/${id}`);
+        await changed();
+      },
+    });
+  },
   "row-add": (button) => {
     const form = button.closest("form");
     const row = $("[data-row-template]", form).content.firstElementChild.cloneNode(true);

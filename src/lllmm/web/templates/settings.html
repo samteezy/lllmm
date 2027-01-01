@@ -115,6 +115,11 @@
     </form>
   </section>
 
+  <section aria-labelledby="h-sharing">
+    <h2 id="h-sharing">Serve files to other machines</h2>
+    <p>{{ "On." if sharing.enabled else "Off." }} <a href="{{ url_for('pages.sharing') }}">Let other machines on your network download the mirrored files</a></p>
+  </section>
+
   <section aria-labelledby="h-token">
     <h2 id="h-token">Hugging Face token</h2>
     {% if settings.token.source == "environment" %}

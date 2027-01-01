@@ -37,6 +37,7 @@ from lllmm.services.files import Files
 from lllmm.services.folders import Folders
 from lllmm.services.models import Models
 from lllmm.services.settings import Settings
+from lllmm.services.sharing import Sharing
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +49,7 @@ class Container:
     queue: DownloadQueue
     jobs: Jobs
     settings: SettingsService
+    sharing: Sharing
     folders: FoldersService
     models: ModelsService
     files: FilesService
@@ -118,6 +120,7 @@ def build(config: Config, providers: Mapping[str, Provider] | None = None) -> Co
         queue=queue,
         jobs=runner,
         settings=settings,
+        sharing=Sharing(db, config.share_port),
         folders=Folders(db, config, storage, settings, providers, runner, syncer),
         models=models,
         files=Files(db, storage, queue, syncer, settings),
