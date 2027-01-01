@@ -29,8 +29,8 @@ _SPLIT_LETTER = re.compile(r"^(?P<stem>.*?)\.gguf-split-(?P<letter>[a-z])$", re.
 
 _MMPROJ = re.compile(r"(?:^|[-_.])mmproj(?:[-_.]|$)", re.I)
 _LORA_NAME = re.compile(r"(?<![A-Za-z])(?:lora|adapter)s?(?![a-z])", re.I)
-_DRAFT_PREFIXES = ("mtp-", "dflash-", "eagle3-")
-_DRAFT_FOLDERS = frozenset({"mtp", "dflash", "eagle3"})
+_DRAFT_PREFIXES = ("mtp-", "dflash-", "dspark-", "eagle3-")
+_DRAFT_FOLDERS = frozenset({"mtp", "dflash", "dspark", "eagle3"})
 _LORA_FOLDERS = frozenset({"lora", "loras", "adapter", "adapters"})
 _TABLE_FOLDERS = frozenset({"ngram", "engram"})
 """Lookup tables split off a model. They are named like quants but cannot be used alone."""

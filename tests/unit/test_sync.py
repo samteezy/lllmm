@@ -174,11 +174,11 @@ def test_two_models_in_one_repo_get_labels_that_differ(world: World) -> None:
 def test_an_engram_table_kept_apart_completes_a_quant(world: World) -> None:
     world.add(REPO, {
         "m-Q4_K_M-00001-of-00002.gguf": blob("a"), "ngram/m-ngram-Q8_0.gguf": blob("b", 400),
-        "ngram/m-ngram-BF16.gguf": blob("c", 800), "x-lora.gguf": blob("d"), "mtp-m-Q8_0.gguf": blob("e"),
+        "ngram/m-ngram-BF16.gguf": blob("c", 800), "x-lora.gguf": blob("d"), "dspark-m-Q8_0.gguf": blob("e"),
     })  # fmt: skip
     assert list(world.units().items()) == [
         ("Q4_K_M", ["m-Q4_K_M-00001-of-00002.gguf"]),
-        ("Draft Q8_0 (mtp)", ["mtp-m-Q8_0.gguf"]),
+        ("Draft Q8_0 (dspark)", ["dspark-m-Q8_0.gguf"]),
         ("Engram Q8_0", ["ngram/m-ngram-Q8_0.gguf"]),
         ("LoRA adapter", ["x-lora.gguf"]),
     ]

@@ -57,7 +57,7 @@ log = logging.getLogger(__name__)
 _OPEN = "status NOT IN ('done', 'cancelled')"
 _PRIORITY = "CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END"
 _PART = re.compile(r"(-\d{3,6}-of-\d{3,6}\.\w+|\.gguf\.part\d+of\d+|\.gguf-split-[a-z]|\.\w+)$", re.I)
-_DRAFT_KINDS = ("mtp", "dflash", "eagle3")
+_DRAFT_KINDS = ("mtp", "dflash", "dspark", "eagle3")
 _RETRY_SWAP = 1.0
 _HASH_LATER = 64 * 1024 * 1024
 """Files larger than this are not hashed while a request waits."""

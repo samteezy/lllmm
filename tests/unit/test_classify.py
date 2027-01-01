@@ -96,7 +96,7 @@ LISTINGS: dict[str, tuple[ModelKind, dict[Category, int], str, int]] = {
     "stlussea/sydney-qwen3-8b-lora": (ModelKind.GGUF, {W: 4, L: 2, S: 7, O: 1}, "F16 Q4_K_M Q5_K_M Q8_0", 0),
     "unsloth/DeepSeek-V4.1-Flash-1214-GGUF": (
         ModelKind.GGUF,
-        {P: 2, E: 6, I: 1},
+        {P: 2, D: 2, E: 6, I: 1},
         "BF16 Q8_0 UD-IQ1_M UD-IQ1_S UD-IQ2_XXS UD-IQ3_S UD-IQ3_XXS UD-Q2_K_XL UD-Q3_K_XL UD-Q4_K_XL "
         "UD-Q8_K_XL",
         0,

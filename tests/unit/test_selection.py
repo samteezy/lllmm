@@ -125,7 +125,12 @@ EXPECTED: dict[str, tuple[list[str], int, str | None]] = {
         13923430821,
         None,
     ),
-    "unsloth/DeepSeek-V4.1-Flash-1214-GGUF": ([], 27223, "ambiguous_quant"),
+    "unsloth/DeepSeek-V4.1-Flash-1214-GGUF": (
+        parts("Q8_0/DeepSeek-V4.1-Flash-1214-Q8_0-{}.gguf", 9)
+        + ["dspark-DeepSeek-V4.1-Flash-1214-Q8_0.gguf", "mmproj-F16.gguf"],
+        523468893693,
+        None,
+    ),
     "unsloth/Qwen3-Coder-Next-GGUF": (
         ["Qwen3-Coder-Next-UD-Q4_K_M.gguf"]
         + parts("Q8_0/Qwen3-Coder-Next-Q8_0-{}.gguf", 3),
