@@ -4,11 +4,12 @@
 {% block main %}
 <div class="narrow">
   <h1>Set up LLLMM</h1>
-  <p>Three choices, then you can add models. Nothing is downloaded before you finish. All of this can be changed later in Settings.</p>
+  <p>Check these three settings, then you can add models. Nothing is downloaded before you finish. All of this can be changed later in Settings.</p>
   <form data-form="setup" method="post">
     <fieldset>
       <legend>1. Folder for the models</legend>
-      {{ m.folder_field(settings.folder) }}
+      <p class="hint">Models are saved here. {{ share }} is the folder you mounted in your compose file.</p>
+      {{ m.folder_field(settings.folder, share, "Use a subfolder") }}
     </fieldset>
     <fieldset>
       <legend>2. Which quants to keep</legend>
@@ -28,5 +29,5 @@
   </form>
 </div>
 {{ m.quant_datalist() }}
-{{ m.folder_dialog() }}
+{{ m.folder_dialog(share) }}
 {% endblock %}

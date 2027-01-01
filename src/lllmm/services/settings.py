@@ -118,5 +118,5 @@ class Settings:
         if not path.is_relative_to(share):
             raise InvalidInput("The folder must be inside the mounted share.")
         if not found:
-            raise InvalidInput(f"There is no folder {relative or '/'} in the mounted share.")
+            raise InvalidInput(f"There is no folder {share / relative.strip('/')}.")
         return path

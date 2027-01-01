@@ -88,17 +88,17 @@
   </p>
 {%- endmacro %}
 
-{% macro folder_field(folder) -%}
-  <div class="row" data-folder-field data-folder="{{ folder if folder is not none else '' }}"{% if folder is none %} data-unset{% endif %}>
-    <output data-folder-name>{% if folder is none %}No folder chosen{% else %}/{{ folder }}{% endif %}</output>
-    <button type="button" data-action="pick-folder">Choose folder</button>
+{% macro folder_field(folder, share, button="Choose folder") -%}
+  <div class="row" data-folder-field data-folder="{{ folder or '' }}">
+    <output data-folder-name>{{ share }}{% if folder %}/{{ folder }}{% endif %}</output>
+    <button type="button" data-action="pick-folder">{{ button }}</button>
   </div>
 {%- endmacro %}
 
-{% macro folder_dialog() -%}
-  <dialog id="folder-dialog" aria-labelledby="folder-title">
+{% macro folder_dialog(share) -%}
+  <dialog id="folder-dialog" aria-labelledby="folder-title" data-share="{{ share }}">
     <h2 id="folder-title">Choose a folder</h2>
-    <p class="hint">Folders inside the share that is mounted for this app. Create new ones on the NAS.</p>
+    <p class="hint">{{ share }} is the folder you mounted in your compose file. To add a subfolder, create it on the NAS.</p>
     <p class="path" data-folder-path></p>
     <ul class="folder-rows" data-folder-rows></ul>
     <p class="error" data-error role="alert" hidden></p>

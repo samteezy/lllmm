@@ -124,19 +124,21 @@ def test_setup(page: Page, serve: Serve, make_app: Callable[[], Container]) -> N
     url = serve(app)
     page.goto(url)
     expect(page).to_have_url(url + "/setup")
-    page.get_by_role("button", name="Finish setup").click()
-    expect(page.locator("form .error")).to_have_text("Choose a folder first.")
+    share = str(app.config.share)
+    expect(page.locator("[data-folder-name]")).to_have_text(share)
 
-    page.get_by_role("button", name="Choose folder").click()
+    page.get_by_role("button", name="Use a subfolder").click()
     dialog = page.get_by_role("dialog", name="Choose a folder")
+    expect(dialog.get_by_text("No subfolders here.")).to_have_count(0)
     dialog.get_by_role("button", name="llm").click()
-    expect(dialog.locator("[data-folder-path]")).to_have_text("/llm")
+    expect(dialog.locator("[data-folder-path]")).to_have_text(share + "/llm")
+    expect(dialog.get_by_text("No subfolders here.")).to_be_visible()
     dialog.get_by_role("button", name="Up one level").click()
-    expect(dialog.locator("[data-folder-path]")).to_have_text("/")
+    expect(dialog.locator("[data-folder-path]")).to_have_text(share)
     dialog.get_by_role("button", name="llm").click()
-    expect(dialog.locator("[data-folder-path]")).to_have_text("/llm")
+    expect(dialog.locator("[data-folder-path]")).to_have_text(share + "/llm")
     dialog.get_by_role("button", name="Use this folder").click()
-    expect(page.locator("[data-folder-name]")).to_have_text("/llm")
+    expect(page.locator("[data-folder-name]")).to_have_text(share + "/llm")
 
     page.get_by_role("button", name="Q8_0", exact=True).click()
     page.get_by_label("No limit").uncheck()
@@ -149,6 +151,17 @@ def test_setup(page: Page, serve: Serve, make_app: Callable[[], Container]) -> N
     assert settings["setup_complete"] and settings["folder"] == "llm"
     assert settings["default_quants"] == [["UD-Q4_K_M", "Q4_K_M", "Q4_K_S"], ["Q8_0"]]
     assert settings["quota_bytes"] == 500 * 10**9
+
+
+def test_setup_without_changes(page: Page, serve: Serve, make_app: Callable[[], Container]) -> None:
+    app = make_app()
+    url = serve(app)
+    page.goto(url)
+    page.get_by_role("button", name="Finish setup").click()
+    expect(page).to_have_url(url + "/models")
+    assert app.settings.get()["folder"] == ""
+    page.goto(url + "/settings")
+    expect(page.locator("[data-folder-name]")).to_have_text(str(app.config.share))
 
 
 def test_add_with_preview(page: Page, serve: Serve, app: Container) -> None:
@@ -499,7 +512,7 @@ def test_settings(page: Page, serve: Serve, app: Container) -> None:
     dialog = page.get_by_role("dialog", name="Choose a folder")
     dialog.get_by_role("button", name="Up one level").click()
     dialog.get_by_role("button", name="other").click()
-    expect(dialog.locator("[data-folder-path]")).to_have_text("/other")
+    expect(dialog.locator("[data-folder-path]")).to_have_text(f"{app.config.share}/other")
     dialog.get_by_role("button", name="Use this folder").click()
     folder.get_by_role("button", name="Save").click()
     eventually(lambda: app.settings.get()["folder"] == "other")

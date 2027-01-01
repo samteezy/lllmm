@@ -11,7 +11,7 @@
   <section aria-labelledby="h-folder">
     <h2 id="h-folder">Folder</h2>
     <form data-form="folder" method="post">
-      {{ m.folder_field(settings.folder) }}
+      {{ m.folder_field(settings.folder, share) }}
       <p class="hint">Files are not moved. After a change, downloads wait until a rescan has matched the files.</p>
       {{ save() }}
     </form>
@@ -112,5 +112,5 @@
   </section>
 </div>
 {{ m.quant_datalist() }}
-{{ m.folder_dialog() }}
+{{ m.folder_dialog(share) }}
 {% endblock %}

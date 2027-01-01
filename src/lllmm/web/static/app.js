@@ -396,6 +396,9 @@ function addSlot(form, labels) {
 
 let folderField;
 
+// As the container sees it, such as /models/llm.
+const fullPath = (path) => $("#folder-dialog").dataset.share + (path && "/" + path);
+
 async function openFolder(path) {
   const dialog = $("#folder-dialog");
   let folder;
@@ -409,7 +412,7 @@ async function openFolder(path) {
     return;
   }
   dialog.dataset.path = folder.path;
-  $("[data-folder-path]", dialog).textContent = "/" + folder.path;
+  $("[data-folder-path]", dialog).textContent = fullPath(folder.path);
   const rows = $("[data-folder-rows]", dialog);
   rows.replaceChildren();
   const entries = folder.folders.map((f) => [f.name, f.path]);
@@ -424,15 +427,17 @@ async function openFolder(path) {
     item.append(button);
     rows.append(item);
   }
+  if (!folder.folders.length) {
+    const item = document.createElement("li");
+    item.className = "none";
+    item.textContent = "No subfolders here.";
+    rows.append(item);
+  }
   if (!folder.writable) showError(dialog, "The app cannot write to this folder. Choose another one.");
   $("[data-action=use-folder]", dialog).disabled = !folder.writable;
 }
 
-function chosenFolder(form) {
-  const field = $("[data-folder-field]", form);
-  if (field.hasAttribute("data-unset")) throw new Error("Choose a folder first.");
-  return field.dataset.folder;
-}
+const chosenFolder = (form) => $("[data-folder-field]", form).dataset.folder;
 
 const bytes = (input) => Math.round(Number(input.value) * 1e9);
 
@@ -717,8 +722,7 @@ const actions = {
   "use-folder": (button) => {
     const dialog = button.closest("dialog");
     folderField.dataset.folder = dialog.dataset.path;
-    folderField.removeAttribute("data-unset");
-    $("[data-folder-name]", folderField).textContent = "/" + dialog.dataset.path;
+    $("[data-folder-name]", folderField).textContent = fullPath(dialog.dataset.path);
     dialog.close();
   },
 };

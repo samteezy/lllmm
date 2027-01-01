@@ -103,7 +103,7 @@ class Pages:
     def setup(self) -> str | Response:
         if self.app.db.get_setting("setup_complete"):
             return redirect(url_for("pages.models"))
-        return self.render("setup.html", settings=self.app.settings.get())
+        return self.render("setup.html", settings=self.app.settings.get(), share=self.app.config.share)
 
     def models(self) -> str | Response:
         if (other := self.needs_setup()) is not None:
@@ -211,6 +211,7 @@ class Pages:
         return self.render(
             "settings.html",
             settings=self.app.settings.get(),
+            share=self.app.config.share,
             untracked=self.app.folders.untracked(),
         )
 

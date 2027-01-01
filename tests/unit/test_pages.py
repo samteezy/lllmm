@@ -95,11 +95,12 @@ def test_empty_states(app: Container) -> None:
 
 
 def test_setup_comes_first(make_app: Callable[[], Container]) -> None:
-    client = create_app(make_app()).test_client()
+    app = make_app()
+    client = create_app(app).test_client()
     for path in ("/models", "/models/1", "/downloads", "/activity"):
         assert client.get(path).headers["Location"] == "/setup"
     html = page(client, "/setup")
-    assert "No folder chosen" in html and 'data-quant="Q4_K_M"' in html
+    assert f"<output data-folder-name>{app.config.share}</output>" in html and 'data-quant="Q4_K_M"' in html
     assert page(client, "/settings")
 
 
