@@ -3,6 +3,7 @@
 !pyproject.toml
 !uv.lock
 !README.md
+!LICENSE
 !contracts/openapi.json
 !src/
 !docker/entrypoint.sh

@@ -12,13 +12,14 @@ WORKDIR /src
 # uv checks every download against the hashes in uv.lock.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project --no-cache
-COPY README.md ./
+COPY README.md LICENSE ./
 COPY contracts/openapi.json contracts/
 COPY src/ src/
 RUN uv sync --locked --no-dev --no-editable --no-cache
 
 FROM ${PYTHON_IMAGE}
 LABEL org.opencontainers.image.source="https://github.com/samteezy/lllmm" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
       org.opencontainers.image.description="Keeps local copies of chosen Hugging Face models."
 COPY --from=build /app/.venv /app/.venv
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh

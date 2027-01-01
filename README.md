@@ -156,3 +156,7 @@ To build and test the image:
 docker build -t lllmm:dev .
 python3 tests/docker/smoke.py lllmm:dev
 ```
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
