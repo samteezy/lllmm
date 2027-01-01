@@ -201,6 +201,14 @@ def test_a_draft_comes_with_its_model_not_alone() -> None:
     assert {draft, weights} <= by_hand.selected and by_hand.problem is None
 
 
+def test_companions_are_known_before_a_model_file_is_chosen() -> None:
+    repo = "unsloth/gemma-3-4b-it-GGUF"
+    nothing = recorded(repo, replace(RULES, wanted=(("Q1_NONE",),), mmproj=("F16",)))
+    assert nothing.companions == {"mmproj-F16.gguf"} and not nothing.companions & nothing.selected
+    blocked = recorded(repo, replace(RULES, mmproj=("F16",), blocked=("mmproj*",)))
+    assert blocked.companions == frozenset()
+
+
 def test_problem_texts_say_what_there_is() -> None:
     problem = recorded("ggml-org/gpt-oss-20b-GGUF").problem
     assert problem and "UD-Q4_K_M or Q4_K_M or Q8_0" in problem.text and "Available: MXFP4" in problem.text

@@ -38,54 +38,70 @@
   {% endfor %}
 {%- endmacro %}
 
-{# An ordered list of quant labels. app.js edits the chips; the form reads them back. #}
-{% macro quant_list(labels, name) -%}
-  <div class="quant-list" data-quant-list>
-    <ol class="chips" aria-label="{{ name }}: tried in this order">
-      {% for label in labels %}
-        <li class="chip" data-quant="{{ label }}">
-          <span>{{ label }}</span>
-          <button type="button" data-action="chip-earlier" aria-label="Try {{ label }} earlier">&lsaquo;</button>
-          <button type="button" data-action="chip-later" aria-label="Try {{ label }} later">&rsaquo;</button>
-          <button type="button" data-action="chip-remove" aria-label="Remove {{ label }}">&times;</button>
-        </li>
+{# One table cell per choice, tried from left to right. app.js reads them back. #}
+{% macro quant_choices(labels, name, columns) -%}
+  {% for i in range(columns) %}
+    {% set label = labels[i] if i < labels|length else "" %}
+    {% set choice = ORDINALS[i] ~ " choice" %}
+    <td data-label="{{ choice }}" data-choice>
+      <select data-quant-choice autocomplete="off" aria-label="{{ name }}, {{ choice }}">
+        <option value="">None</option>
+        {% if label and label not in COMMON_QUANTS %}<option value="{{ label }}" selected>{{ label }}</option>{% endif %}
+        {% for q in COMMON_QUANTS %}<option value="{{ q }}"{% if q == label %} selected{% endif %}>{{ q }}</option>{% endfor %}
+        <option value="other">Other…</option>
+      </select>
+      <input type="text" hidden disabled required maxlength="64" pattern="[A-Za-z0-9_.\-]+" placeholder="Quant" title="Letters, digits, dots, dashes and underscores" aria-label="{{ name }}, {{ choice }}, other quant">
+    </td>
+  {% endfor %}
+{%- endmacro %}
+
+{% macro quant_head(first, columns) -%}
+  <thead><tr><th scope="col">{{ first }}</th>{% for i in range(columns) %}<th scope="col">{{ ORDINALS[i] }} choice</th>{% endfor %}{{ caller() if caller }}</tr></thead>
+{%- endmacro %}
+
+{# At least four choices. More only if the API saved more. #}
+{% macro columns_for(rows) -%}
+  {{ [4, rows|map("length")|max]|max }}
+{%- endmacro %}
+
+{% macro default_quants(saved) -%}
+  {% set rows = saved or [[]] %}
+  {% set columns = columns_for(rows)|int %}
+  {% macro row(labels, number) %}
+    <tr>
+      <th scope="row" data-label="Row" data-row-number>{{ number }}</th>
+      {{ quant_choices(labels, "Row " ~ number, columns) }}
+      <td class="actions"><button type="button" data-action="row-remove" aria-label="Remove row {{ number }}">Remove</button></td>
+    </tr>
+  {% endmacro %}
+  <p class="hint">Each row keeps one quant of every model. The 1st choice is downloaded. If a model does not have it,
+    the next choice is tried. Add a row to keep another quant as well.</p>
+  <table class="stack choices numbered">
+    {% call quant_head("Row", columns) %}<th scope="col"><span class="hidden">Actions</span></th>{% endcall %}
+    <tbody data-quant-rows>
+      {% for labels in rows %}{{ row(labels, loop.index) }}{% endfor %}
+    </tbody>
+  </table>
+  <template data-row-template>{{ row([], 0) }}</template>
+  <p><button type="button" data-action="row-add">Add a row</button></p>
+{%- endmacro %}
+
+{% macro preferences(settings) -%}
+  {% set lists = [
+    ("mmproj_preference", "Vision (mmproj)", settings.mmproj_preference),
+    ("draft_preference", "Draft", settings.draft_preference),
+  ] %}
+  <p class="hint">If a model has vision or draft files, one of each is downloaded with it. If it has none of your
+    choices, the largest is used.</p>
+  {% set columns = columns_for(lists|map(attribute=2)|list)|int %}
+  <table class="stack choices">
+    {% call quant_head("Files", columns) %}{% endcall %}
+    <tbody>
+      {% for key, name, labels in lists %}
+        <tr data-preference="{{ key }}"><th scope="row" data-label="Files">{{ name }}</th>{{ quant_choices(labels, name, columns) }}</tr>
       {% endfor %}
-    </ol>
-    <span class="chip-add">
-      <input type="text" list="quants" maxlength="64" aria-label="{{ name }}: add a quant" placeholder="Quant">
-      <button type="button" data-action="chip-add">Add</button>
-    </span>
-  </div>
-{%- endmacro %}
-
-{% macro quant_datalist() -%}
-  <datalist id="quants">{% for q in COMMON_QUANTS %}<option value="{{ q }}">{% endfor %}</datalist>
-{%- endmacro %}
-
-{% macro default_quants(slots) -%}
-  <p class="hint">Each row downloads one quant from every model: the first one in the row that the model has.
-    So “Q4_K_M, then Q4_K_S” takes Q4_K_S only when there is no Q4_K_M. Add a second row to keep a second quant.</p>
-  <ul class="slots" data-slots>
-    {% for slot in slots %}
-      <li class="slot">
-        {{ quant_list(slot, "Row " ~ loop.index) }}
-        <button type="button" data-action="slot-remove">Remove row</button>
-      </li>
-    {% endfor %}
-  </ul>
-  <template data-slot-template>
-    <li class="slot">
-      {{ quant_list([], "New row") }}
-      <button type="button" data-action="slot-remove">Remove row</button>
-    </li>
-  </template>
-  <p class="row">
-    <span>Add a row:</span>
-    {% for label, quants in PRESETS %}
-      <button type="button" data-action="slot-add" data-quants="{{ quants|join(',') }}">{{ label }}</button>
-    {% endfor %}
-    <button type="button" data-action="slot-add" data-quants="">Empty row</button>
-  </p>
+    </tbody>
+  </table>
 {%- endmacro %}
 
 {% macro folder_field(folder, share, button="Choose folder") -%}

@@ -46,11 +46,8 @@
     <form data-form="defaults" method="post">
       <h3>Quants</h3>
       {{ m.default_quants(settings.default_quants) }}
-      <h3>Vision files (mmproj)</h3>
-      <p class="hint">The first one the model has is used. If none match, the largest is used.</p>
-      {{ m.quant_list(settings.mmproj_preference, "Vision files") }}
-      <h3>Draft files</h3>
-      {{ m.quant_list(settings.draft_preference, "Draft files") }}
+      <h3>Vision and draft files</h3>
+      {{ m.preferences(settings) }}
       <p><label class="check"><input type="checkbox" name="include_loras"{% if settings.include_loras %} checked{% endif %}> Download LoRA adapters found inside model repos</label></p>
       <p class="hint">Changes apply to models you add from now on.</p>
       {{ save() }}
@@ -111,6 +108,5 @@
     {% endif %}
   </section>
 </div>
-{{ m.quant_datalist() }}
 {{ m.folder_dialog(share) }}
 {% endblock %}

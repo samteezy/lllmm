@@ -100,7 +100,7 @@ def test_setup_comes_first(make_app: Callable[[], Container]) -> None:
     for path in ("/models", "/models/1", "/downloads", "/activity"):
         assert client.get(path).headers["Location"] == "/setup"
     html = page(client, "/setup")
-    assert f"<output data-folder-name>{app.config.share}</output>" in html and 'data-quant="Q4_K_M"' in html
+    assert f"<output data-folder-name>{app.config.share}</output>" in html and '<option value="UD-Q4_K_XL" selected>' in html
     assert page(client, "/settings")
 
 

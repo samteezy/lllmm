@@ -248,6 +248,7 @@ class PreviewFile(TypedDict):
     category: Category
     quant: str | None
     selected: bool
+    companion: bool
 
 
 class PreviewItemQuants(TypedDict):

@@ -86,6 +86,8 @@ class Selection:
     """
     problem: Reason | None = None
     """Set when the user has to choose, for example because no wanted quant exists."""
+    companions: frozenset[str] = frozenset()
+    """Projectors and drafts that are selected with any model file, whether or not there is one now."""
 
 
 class Classifier(Protocol):

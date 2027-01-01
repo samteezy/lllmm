@@ -290,6 +290,7 @@ class Models:
                 "category": f.category,
                 "quant": f.quant,
                 "selected": f.file.path in chosen.selected,
+                "companion": f.file.path in chosen.companions,
             }
             for f in files
         ]
