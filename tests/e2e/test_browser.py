@@ -1,0 +1,508 @@
+"""The main flows in a real browser, against the real app with the dummy source.
+
+The download workers are not started: nothing here may reach the network.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+import re
+import threading
+from collections.abc import Callable, Iterable, Iterator
+from pathlib import Path
+from wsgiref.types import StartResponse, WSGIApplication, WSGIEnvironment
+
+import pytest
+from playwright.sync_api import Browser, ConsoleMessage, Page, expect, sync_playwright
+from werkzeug.serving import BaseWSGIServer, WSGIRequestHandler, make_server
+
+from lllmm.container import Container
+from lllmm.web.app import create_app
+from tests.support.seed import seed
+from tests.support.waiting import eventually
+
+pytestmark = pytest.mark.browser
+
+Serve = Callable[[Container], str]
+
+
+class Quiet(WSGIRequestHandler):
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        pass
+
+
+@pytest.fixture(scope="module")
+def browser() -> Iterator[Browser]:
+    # Some machines ship a Chromium that is not the build this Playwright asks for.
+    preinstalled = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/nowhere")) / "chromium"
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            executable_path=preinstalled if preinstalled.is_file() else None
+        )
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def page(browser: Browser) -> Iterator[Page]:
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = context.new_page()
+    problems: list[str] = []
+
+    def console(message: ConsoleMessage) -> None:
+        # A refused request is logged by the browser itself; the tests provoke some on purpose.
+        if message.type == "error" and "Failed to load resource" not in message.text:
+            problems.append(message.text)
+
+    page.on("console", console)
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    yield page
+    context.close()
+    # Includes anything the Content-Security-Policy blocked.
+    assert problems == []
+
+
+class Counted:
+    """Knows when no request is being handled any more."""
+
+    def __init__(self, app: WSGIApplication) -> None:
+        self.app = app
+        self.running = 0
+        self.lock = threading.Lock()
+
+    def __call__(self, environ: WSGIEnvironment, start_response: StartResponse) -> Iterable[bytes]:
+        with self.lock:
+            self.running += 1
+        try:
+            return list(self.app(environ, start_response))
+        finally:
+            with self.lock:
+                self.running -= 1
+
+
+@pytest.fixture
+def serve(page: Page, make_app: Callable[[], Container]) -> Iterator[Serve]:
+    # Depending on both makes this stop first: before the database closes under a request.
+    servers: list[tuple[BaseWSGIServer, Counted]] = []
+
+    def start(app: Container) -> str:
+        app.runner.start()
+        counted = Counted(create_app(app))
+        server = make_server("127.0.0.1", 0, counted, threaded=True, request_handler=Quiet)
+        threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+        servers.append((server, counted))
+        return f"http://127.0.0.1:{server.server_port}"
+
+    yield start
+    page.goto("about:blank")
+    for server, counted in servers:
+        server.shutdown()
+        server.server_close()
+        eventually(lambda: counted.running == 0)
+
+
+@pytest.fixture
+def seeded(app: Container) -> Container:
+    seed(app, 120)
+    return app
+
+
+def toast(page: Page, text: str) -> None:
+    expect(page.locator("#toast")).to_contain_text(text)
+
+
+def model_id(app: Container, where: str = "repo_id = 'AtomicChat/LFM2.5-24B-A2B-Uncensored-GGUF'") -> int:
+    return app.db.scalar(f"SELECT id FROM models WHERE {where}")
+
+
+def test_setup(page: Page, serve: Serve, make_app: Callable[[], Container]) -> None:
+    app = make_app()
+    url = serve(app)
+    page.goto(url)
+    expect(page).to_have_url(url + "/setup")
+    page.get_by_role("button", name="Finish setup").click()
+    expect(page.locator("form .error")).to_have_text("Choose a folder first.")
+
+    page.get_by_role("button", name="Choose folder").click()
+    dialog = page.get_by_role("dialog", name="Choose a folder")
+    dialog.get_by_role("button", name="llm").click()
+    expect(dialog.locator("[data-folder-path]")).to_have_text("/llm")
+    dialog.get_by_role("button", name="Up one level").click()
+    expect(dialog.locator("[data-folder-path]")).to_have_text("/")
+    dialog.get_by_role("button", name="llm").click()
+    expect(dialog.locator("[data-folder-path]")).to_have_text("/llm")
+    dialog.get_by_role("button", name="Use this folder").click()
+    expect(page.locator("[data-folder-name]")).to_have_text("/llm")
+
+    page.get_by_role("button", name="Q8_0", exact=True).click()
+    page.get_by_label("No limit").uncheck()
+    page.get_by_role("button", name="Finish setup").click()
+    expect(page.locator("form .error")).to_contain_text("Enter a quota")
+    page.get_by_label("Quota in GB").fill("500")
+    page.get_by_role("button", name="Finish setup").click()
+    expect(page).to_have_url(url + "/models")
+    settings = app.settings.get()
+    assert settings["setup_complete"] and settings["folder"] == "llm"
+    assert settings["default_quants"] == [["UD-Q4_K_M", "Q4_K_M", "Q4_K_S"], ["Q8_0"]]
+    assert settings["quota_bytes"] == 500 * 10**9
+
+
+def test_add_with_preview(page: Page, serve: Serve, app: Container) -> None:
+    url = serve(app)
+    page.goto(url + "/models")
+    box = page.get_by_label("Add models")
+    box.fill("unsloth/gemma-3-4b-it-GGUF\n\nnobody/nothing\n")
+    page.get_by_role("button", name="Preview").click()
+    preview = page.locator("#preview")
+    expect(preview).to_contain_text("Not found")
+    expect(page).to_have_url(re.compile(r"preview=\d+"))
+    total = preview.locator("[data-total]")
+    expect(total).to_have_text("3.3 GB")
+
+    # A reload keeps the preview.
+    page.reload()
+    expect(total).to_have_text("3.3 GB")
+
+    preview.get_by_label("Q8_0 4.1 GB").check()
+    expect(total).to_have_text("7.5 GB")
+    preview.get_by_text("Single files").click()
+    preview.get_by_label("gemma-3-4b-it-Q4_K_M.gguf").uncheck()
+    expect(preview.get_by_label("Q4_K_M 2.5 GB")).not_to_be_checked()
+    expect(total).to_have_text("5.0 GB")
+    preview.get_by_label("Add this model").uncheck()
+    expect(preview.get_by_role("button", name="Download")).to_be_disabled()
+    preview.get_by_label("Add this model").check()
+    preview.get_by_label("Priority").select_option("high")
+
+    preview.get_by_role("button", name="Download").click()
+    toast(page, "Added 1 model.")
+    expect(preview).to_be_empty()
+    expect(page.locator("#models tbody tr")).to_have_count(1)
+    expect(page).to_have_url(url + "/models")
+    added = app.models.detail(app.db.scalar("SELECT id FROM models"))
+    assert added["model"]["priority"] == "high"
+    assert added["model"]["quants"] == ["Q8_0"]
+
+
+def test_defaults_need_one_paste_and_two_clicks(page: Page, serve: Serve, app: Container) -> None:
+    page.goto(serve(app) + "/models")
+    page.get_by_label("Add models").fill("unsloth/gemma-3-4b-it-GGUF")
+    page.get_by_role("button", name="Preview").click()
+    page.get_by_role("button", name="Download").click()
+    toast(page, "Added 1 model.")
+    # Nothing was changed, so no file is pinned by hand.
+    assert app.db.scalar("SELECT count(*) FROM files WHERE override IS NOT NULL") == 0
+
+
+def test_preview_can_be_discarded_and_errors_are_shown(page: Page, serve: Serve, app: Container) -> None:
+    url = serve(app)
+    page.goto(url + "/models")
+    page.get_by_label("Add models").fill("x" * 600)
+    page.get_by_role("button", name="Preview").click()
+    expect(page.locator("form[data-form=preview] .error")).to_contain_text("at most 512")
+    page.get_by_label("Add models").fill("nobody/nothing")
+    page.get_by_role("button", name="Preview").click()
+    expect(page.locator("#preview")).to_contain_text("nothing new to add")
+    page.get_by_role("button", name="Discard").click()
+    expect(page.locator("#preview")).to_be_empty()
+    expect(page).to_have_url(url + "/models")
+
+
+def test_search_filter_sort_and_page(page: Page, serve: Serve, seeded: Container) -> None:
+    url = serve(seeded)
+    page.goto(url + "/models")
+    rows = page.locator("#models tbody tr")
+    expect(rows).to_have_count(50)
+    page.get_by_role("link", name="Next").click()
+    expect(page).to_have_url(url + "/models?page=2")
+    expect(page.locator(".pager")).to_contain_text("51–100 of 120")
+    page.get_by_role("link", name="25", exact=True).click()
+    expect(rows).to_have_count(25)
+
+    page.get_by_label("Search").fill("goliath")
+    page.get_by_label("Search").press("Enter")
+    expect(page).to_have_url(url + "/models?q=goliath&sort=repo_id&order=asc&page_size=25")
+    expect(rows.first).to_contain_text("goliath")
+    page.locator("select[name=priority]").select_option("normal")
+    expect(page).to_have_url(re.compile("priority=normal"))
+    page.locator("thead").get_by_role("link", name="On disk").click()
+    expect(page).to_have_url(re.compile("sort=local_bytes"))
+    page.go_back()
+    expect(page).to_have_url(re.compile("sort=repo_id"))
+    expect(page.get_by_label("Search")).to_have_value("goliath")
+    page.get_by_role("link", name="Clear filters").first.click()
+    expect(page).to_have_url(url + "/models")
+
+
+def test_live_updates_keep_what_the_user_was_doing(page: Page, serve: Serve, seeded: Container) -> None:
+    page.goto(serve(seeded) + "/models")
+    rows = page.locator("#models tbody tr")
+    box = rows.nth(30).locator("[data-pick]")
+    box.check()
+    box.focus()
+    first = rows.nth(0).locator("th a").inner_text()
+    assert page.evaluate("window.scrollY") > 0
+    where = box.bounding_box()
+    seeded.db.execute(
+        "UPDATE models SET reason_code = 'x', reason_text = 'Changed meanwhile.' WHERE repo_id = ?", (first,)
+    )
+    # No reload: the page polls on its own while downloads are open.
+    expect(rows.nth(0)).to_contain_text("Changed meanwhile.", timeout=8000)
+    expect(box).to_be_checked()
+    expect(box).to_be_focused()
+    # The new line above pushes nothing the user is looking at.
+    after = box.bounding_box()
+    assert after and where and abs(after["y"] - where["y"]) < 2
+    expect(page.get_by_role("button", name="Sync selected (1)")).to_be_enabled()
+
+
+def test_sync_buttons(page: Page, serve: Serve, app: Container) -> None:
+    seed(app, 3)
+    page.goto(serve(app) + "/models")
+    page.get_by_label("Select all on this page").check()
+    page.get_by_role("button", name="Sync selected (3)").click()
+    toast(page, "Sync")
+    page.get_by_role("button", name="Sync all").click()
+    toast(page, "Sync")
+    eventually(lambda: app.db.scalar("SELECT count(*) FROM jobs WHERE kind = 'sync'") >= 2)
+
+
+def test_change_quants_and_priority(page: Page, serve: Serve, seeded: Container) -> None:
+    number = model_id(seeded)
+    page.goto(f"{serve(seeded)}/models/{number}")
+    page.get_by_label("Keep Q6_K", exact=True).check()
+    eventually(lambda: ["Q6_K"] in seeded.models.detail(number)["wanted_quants"])
+    expect(page.get_by_label("Keep LFM2.5-24B-A2B-Uncensored-AD-Q6_K.gguf")).to_be_checked()
+    page.get_by_label("Keep Q6_K", exact=True).uncheck()
+    eventually(lambda: ["Q6_K"] not in seeded.models.detail(number)["wanted_quants"])
+
+    page.get_by_label("Keep README.md").uncheck()
+    eventually(lambda: seeded.db.scalar(
+        "SELECT selected FROM files WHERE model_id = ? AND path = 'README.md'", (number,)) == 0)
+    page.get_by_label("Type of LICENSE").select_option("other")
+    eventually(lambda: seeded.db.scalar(
+        "SELECT category FROM files WHERE model_id = ? AND path = 'LICENSE'", (number,)) == "other")
+
+    page.get_by_label("Priority").select_option("high")
+    eventually(lambda: seeded.models.detail(number)["model"]["priority"] == "high")
+
+
+def test_a_refused_change_is_put_back(page: Page, serve: Serve, seeded: Container) -> None:
+    number = model_id(seeded)
+    page.goto(f"{serve(seeded)}/models/{number}")
+    page.route(
+        "**/api/v1/models/*",
+        lambda route: route.fulfill(
+            status=409, json={"error": {"code": "conflict", "message": "Not now.", "details": []}}
+        ),
+    )
+    priority = page.get_by_label("Priority")
+    before = priority.input_value()
+    priority.select_option("low" if before != "low" else "high")
+    toast(page, "Not now.")
+    expect(priority).to_have_value(before)
+
+
+def test_delete(page: Page, serve: Serve, seeded: Container) -> None:
+    number = model_id(seeded)
+    url = serve(seeded)
+    page.goto(f"{url}/models/{number}")
+
+    page.locator("#quants tr", has_text="Q4_K_M").get_by_role("button", name="Delete").click()
+    dialog = page.get_by_role("dialog", name="Delete Q4_K_M?")
+    expect(dialog).to_contain_text("Frees 15.4 GB")
+    expect(dialog.get_by_label("Don't download these files again")).not_to_be_checked()
+    with page.expect_request("**/deletions") as sent:
+        dialog.get_by_role("button", name="Delete").click()
+    assert json.loads(sent.value.post_data or "") == {"quant": "Q4_K_M", "block": False}
+    expect(dialog).to_be_hidden()
+
+    row = page.locator("#files tr", has_text="README.md")
+    row.get_by_role("button", name="Delete").click()
+    dialog = page.get_by_role("dialog", name="Delete file?")
+    expect(dialog.get_by_label("Don't download again")).to_be_checked()
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_be_hidden()
+    row.get_by_role("button", name="Delete").click()
+    with page.expect_request("**/deletions") as sent:
+        dialog.get_by_role("button", name="Delete").click()
+    body = json.loads(sent.value.post_data or "")
+    assert body["block"] is True and len(body["file_ids"]) == 1
+    expect(row.get_by_role("button", name="Delete")).to_have_count(0)
+
+    page.get_by_role("button", name="Remove model").click()
+    dialog = page.get_by_role("dialog", name="Remove model?")
+    expect(dialog.get_by_label("Also delete files")).not_to_be_checked()
+    dialog.get_by_label("Also delete files").check()
+    with page.expect_request("**delete_files=true"):
+        dialog.get_by_role("button", name="Remove model").click()
+    expect(page).to_have_url(url + "/models")
+    assert seeded.db.scalar("SELECT count(*) FROM models WHERE id = ?", (number,)) == 0
+
+
+def test_block(page: Page, serve: Serve, seeded: Container) -> None:
+    number = model_id(seeded)
+    page.goto(f"{serve(seeded)}/models/{number}")
+    page.get_by_label("Block a path or pattern").fill("btn_*")
+    page.locator("form[data-form=block]").get_by_role("button", name="Add").click()
+    expect(page.locator("#blocks li")).to_have_text(re.compile("btn_"))
+    expect(page.locator("#files tr", has_text="btn_atomic.png")).to_contain_text("Blocked")
+    expect(page.get_by_label("Keep btn_atomic.png")).to_be_disabled()
+    page.get_by_label("Block a path or pattern").fill("btn_*")
+    page.locator("form[data-form=block]").get_by_role("button", name="Add").click()
+    expect(page.locator("form[data-form=block] .error")).to_contain_text("already")
+    page.get_by_role("button", name="Remove btn_* from the block list").click()
+    expect(page.locator("#blocks")).to_contain_text("Nothing is blocked")
+
+    page.locator("#files tr", has_text="btn_github.png").get_by_role("button", name="Block").click()
+    expect(page.locator("#blocks li")).to_have_text(re.compile("btn_github.png"))
+
+
+def test_missing_conflicting_and_replaced(page: Page, serve: Serve, seeded: Container) -> None:
+    url = serve(seeded)
+    page.goto(f"{url}/models/{model_id(seeded, 'status = ' + repr('missing_local'))}")
+    with page.expect_request("**/resolutions") as sent:
+        page.locator(".attention").get_by_role("button", name="Download again").click()
+    assert json.loads(sent.value.post_data or "")["action"] == "download"
+    page.locator(".attention").get_by_role("button", name="Block").click()
+    toast(page, "Added to the block list.")
+
+    page.goto(f"{url}/models/{model_id(seeded, 'status = ' + repr('conflict'))}")
+    with page.expect_request("**/resolutions") as sent:
+        page.locator(".attention").get_by_role("button", name="Keep mine").click()
+    assert json.loads(sent.value.post_data or "")["action"] == "keep_local"
+    page.locator(".attention").get_by_role("button", name="Download upstream version").click()
+    with page.expect_request("**/resolutions"):
+        page.get_by_role("dialog").get_by_role("button", name="Overwrite").click()
+
+    page.goto(f"{url}/models/{model_id(seeded, 'status = ' + repr('replaced_upstream'))}")
+    page.get_by_role("button", name="Accept the new repo").click()
+    with page.expect_request("**/accept-upstream"):
+        page.get_by_role("dialog").get_by_role("button", name="Accept").click()
+    toast(page, "Sync")
+
+
+def test_download_actions(page: Page, serve: Serve, seeded: Container) -> None:
+    page.goto(serve(seeded) + "/downloads")
+    group = page.locator(".group").first
+    expect(group).to_be_visible()
+    unit = group.locator("tbody tr").first
+    unit.locator("summary").click()
+    page.evaluate("refresh()")
+    expect(unit.locator("details")).to_have_attribute("open", "")
+    with page.expect_request("**/downloads/actions") as sent:
+        group.get_by_role("button", name="Move to top").click()
+    assert json.loads(sent.value.post_data or "") == {"action": "move_to_top"}
+    unit.get_by_role("button", name="Cancel").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("partial download is removed")
+    with page.expect_request("**/actions"):
+        dialog.get_by_role("button", name="Cancel download").click()
+    expect(dialog).to_be_hidden()
+    page.locator(".group").first.get_by_role("button", name="Cancel all").click()
+    with page.expect_request("**/downloads/actions"):
+        page.get_by_role("dialog").get_by_role("button", name="Cancel downloads").click()
+
+
+def test_settings(page: Page, serve: Serve, app: Container) -> None:
+    (app.config.share / "other").mkdir()
+    page.goto(serve(app) + "/settings")
+
+    limits = page.locator("form[data-form=limits]")
+    page.get_by_label("Parallel downloads").fill("5")
+    page.get_by_label("Quota in GB").fill("1500")
+    limits.get_by_role("button", name="Save").click()
+    toast(page, "Saved.")
+    assert app.settings.get()["parallel_downloads"] == 5
+    assert app.settings.get()["quota_bytes"] == 1500 * 10**9
+
+    defaults = page.locator("form[data-form=defaults]")
+    defaults.get_by_role("button", name="Q4_K_M or closest").click()
+    added = defaults.locator("[data-slots] .slot").last
+    added.get_by_role("button", name="Try Q4_K_M earlier").click()
+    added.get_by_role("button", name="Remove Q4_K_S").click()
+    added.get_by_label("add a quant").fill("q6_k")
+    added.get_by_label("add a quant").press("Enter")
+    added.get_by_role("button", name="Try Q4_K_M later").click()
+    defaults.get_by_role("button", name="Empty row").click()
+    defaults.locator("[data-slots] .slot").first.get_by_role("button", name="Remove row").click()
+    defaults.get_by_label("Download LoRA").uncheck()
+    defaults.get_by_role("button", name="Save").click()
+    eventually(lambda: app.settings.get()["include_loras"] is False)
+    assert app.settings.get()["default_quants"] == [["UD-Q4_K_M", "Q4_K_M", "Q6_K"]]
+    defaults.get_by_label("Vision files: add a quant").fill("not a quant!")
+    defaults.get_by_role("button", name="Save").click()
+    expect(defaults.locator(".error")).to_have_text("Correct the quant label first.")
+
+    normal = page.locator("[data-schedule=schedule_normal]")
+    normal.get_by_label("Check every").select_option("day")
+    expect(normal.locator("[data-weekday]")).to_be_hidden()
+    normal.get_by_label("At", exact=True).fill("04:30")
+    page.locator("form[data-form=schedules]").get_by_role("button", name="Save").click()
+    eventually(lambda: app.settings.get()["schedule_normal"]["time"] == "04:30")
+
+    page.get_by_label("New token").fill("hf_not_a_real_token")
+    page.locator("form[data-form=token]").get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Remove token").click()
+    expect(page.get_by_role("button", name="Remove token")).to_have_count(0)
+    assert app.settings.get()["token"]["set"] is False
+
+    page.get_by_role("button", name="Rescan folder").click()
+    toast(page, "Rescan finished.")
+
+    folder = page.locator("form[data-form=folder]")
+    folder.get_by_role("button", name="Choose folder").click()
+    dialog = page.get_by_role("dialog", name="Choose a folder")
+    dialog.get_by_role("button", name="Up one level").click()
+    dialog.get_by_role("button", name="other").click()
+    expect(dialog.locator("[data-folder-path]")).to_have_text("/other")
+    dialog.get_by_role("button", name="Use this folder").click()
+    folder.get_by_role("button", name="Save").click()
+    eventually(lambda: app.settings.get()["folder"] == "other")
+
+
+def test_untracked_folders(page: Page, serve: Serve, app: Container) -> None:
+    class Folders:
+        def untracked(self) -> object:
+            one = {"provider": "huggingface", "repo_id": "a/b", "path": "huggingface/a/b",
+                   "size": 5_000_000_000, "files": 2}  # fmt: skip
+            return {"items": [one]}
+
+        def delete(self, path: str) -> object:
+            return {"deleted_files": 2, "freed_bytes": 5_000_000_000}
+
+    url = serve(dataclasses.replace(app, folders=Folders()))  # type: ignore[arg-type]
+    page.goto(url + "/settings")
+    page.get_by_role("button", name="Delete").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("Frees 5.0 GB")
+    with page.expect_request("**/untracked/delete"):
+        dialog.get_by_role("button", name="Delete").click()
+    expect(dialog).to_be_hidden()
+
+
+def test_login(page: Page, serve: Serve, app: Container) -> None:
+    config = dataclasses.replace(app.config, password="open sesame")
+    url = serve(dataclasses.replace(app, config=config))
+    page.goto(url + "/settings")
+    expect(page).to_have_url(url + "/login?next=%2Fsettings")
+    page.get_by_label("Password").fill("wrong")
+    page.get_by_role("button", name="Log in").click()
+    expect(page.locator("form .error")).to_have_text("Wrong password.")
+    page.get_by_label("Password").fill("open sesame")
+    page.get_by_role("button", name="Log in").click()
+    expect(page).to_have_url(url + "/settings")
+    page.get_by_role("button", name="Log out").click()
+    expect(page).to_have_url(url + "/login")
+    page.goto(url + "/models")
+    expect(page).to_have_url(re.compile("/login"))
+
+
+def test_phone_width_does_not_scroll_sideways(page: Page, serve: Serve, seeded: Container) -> None:
+    url = serve(seeded)
+    page.set_viewport_size({"width": 390, "height": 780})
+    for path in ("/models", f"/models/{model_id(seeded)}", "/downloads", "/activity", "/settings"):
+        page.goto(url + path)
+        assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0, path

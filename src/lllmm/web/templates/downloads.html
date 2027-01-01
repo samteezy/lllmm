@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Downloads{% endblock %}
+{% block main %}
+<h1>Downloads</h1>
+<div id="queue" data-live>
+  {% for group in listing["items"] %}
+    <section class="group" data-key="g{{ group.model_id }}" aria-label="{{ group.repo_id }}">
+      <div class="group-head">
+        <h2><a class="cut" href="{{ url_for('pages.model', model_id=group.model_id) }}" title="{{ group.repo_id }}">{{ group.repo_id }}</a></h2>
+        <span>{{ PRIORITY[group.priority] }} priority</span>
+        <span class="num">{{ group.bytes_done|size }} of {{ group.size|size }}{% if group.bytes_per_second %}, {{ group.bytes_per_second|size }}/s{% endif %}</span>
+        {% set statuses = group.units|map(attribute="status")|list %}
+        <span class="actions" data-model="{{ group.model_id }}">
+          <button type="button" data-action="model-downloads" data-do="move_to_top">Move to top</button>
+          {% if "queued" in statuses or "downloading" in statuses or "waiting_space" in statuses %}<button type="button" data-action="model-downloads" data-do="pause">Pause all</button>{% endif %}
+          {% if "paused" in statuses %}<button type="button" data-action="model-downloads" data-do="resume">Resume all</button>{% endif %}
+          {% if "failed" in statuses %}<button type="button" data-action="model-downloads" data-do="retry">Retry all</button>{% endif %}
+          <button type="button" data-action="cancel-model" data-repo="{{ group.repo_id }}">Cancel all</button>
+        </span>
+      </div>
+      <table class="stack units">
+        <thead><tr><th scope="col">Item</th><th scope="col">Status</th><th scope="col">Progress</th><th scope="col" class="num">Size</th><th scope="col" class="num">Speed</th><th scope="col"><span class="hidden">Actions</span></th></tr></thead>
+        <tbody>
+          {% for unit in group.units %}
+            <tr data-key="u{{ unit.id }}">
+              <th scope="row" class="name" data-label="Item">
+                <details><summary class="cut" title="{{ unit.label }}">{{ unit.label }}</summary>
+                  <ul>
+                    {% for f in unit.files %}
+                      <li data-key="{{ f.path }}"><span class="cut" title="{{ f.path }}">{{ f.path }}</span> <span>{{ f.bytes_done|size }} of {{ f.size|size }}{% if f.verified %}, checked{% endif %}</span></li>
+                    {% endfor %}
+                  </ul>
+                </details>
+              </th>
+              <td data-label="Status" class="status">
+                {{ m.state(unit.status, UNIT_STATUS) }}
+                {% if unit.reason %}<span class="reason">{{ unit.reason.text }}</span>{% endif %}
+                {% if unit.next_attempt_at %}<span class="reason">Next try {{ m.when(unit.next_attempt_at) }}</span>{% endif %}
+              </td>
+              {% set percent = (100 * unit.bytes_done / unit.size)|int if unit.size else 0 %}
+              <td data-label="Progress" class="progress"><progress max="100" value="{{ percent }}" aria-label="Progress of {{ unit.label }}">{{ percent }}%</progress> <span class="num">{{ percent }}%</span></td>
+              <td class="num" data-label="Size">{{ unit.size|size }}</td>
+              <td class="num" data-label="Speed">{% if unit.bytes_per_second %}{{ unit.bytes_per_second|size }}/s{% else %}–{% endif %}</td>
+              <td class="actions">
+                {% if unit.status in ("queued", "downloading", "waiting_space") %}<button type="button" data-action="unit" data-do="pause" data-unit="{{ unit.id }}">Pause</button>{% endif %}
+                {% if unit.status == "paused" %}<button type="button" data-action="unit" data-do="resume" data-unit="{{ unit.id }}">Resume</button>{% endif %}
+                {% if unit.status == "failed" %}<button type="button" data-action="unit" data-do="retry" data-unit="{{ unit.id }}">Retry</button>{% endif %}
+                {% if unit.status != "swapping" %}<button type="button" data-action="cancel-unit" data-unit="{{ unit.id }}" data-label-text="{{ unit.label }}">Cancel</button>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% else %}
+    <p class="empty">Nothing is waiting to be downloaded. To check for new versions, use <a href="{{ url_for('pages.models') }}">Sync on the Models page</a>.</p>
+  {% endfor %}
+  {{ m.pager(listing, "model") }}
+</div>
+{% endblock %}

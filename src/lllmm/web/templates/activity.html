@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Activity{% endblock %}
+{% set KINDS = {"model_added": "Model added", "model_removed": "Model removed", "synced": "Synced", "downloaded": "Downloaded", "updated": "Updated", "deleted": "Deleted", "blocked": "Blocked", "upstream_changed": "Upstream change", "conflict": "Conflict", "missing": "Missing", "held": "Held", "error": "Error", "settings": "Settings"} %}
+{% set LEVELS = {"info": "Info", "warning": "Warning", "error": "Error"} %}
+{% block main %}
+<h1>Activity</h1>
+<form class="filters" method="get" action="{{ url_for('pages.activity') }}" data-filters>
+  <label>Level <select name="level"><option value="">Any</option>{{ m.options(LEVELS, query.level) }}</select></label>
+  <label>Event <select name="kind"><option value="">Any</option>{{ m.options(KINDS, query.kind) }}</select></label>
+  {% if query.model_id %}<input type="hidden" name="model_id" value="{{ query.model_id }}"><span>One model only.</span>{% endif %}
+  <input type="hidden" name="page_size" value="{{ query.page_size }}">
+  <button>Apply</button>
+  {% if filtered %}<a href="{{ url_for('pages.activity') }}">Clear filters</a>{% endif %}
+</form>
+<div id="activity" data-live>
+  {% if listing["items"] %}
+    <table class="stack">
+      <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Event</th><th scope="col">Model</th><th scope="col">What happened</th></tr></thead>
+      <tbody>
+        {% for a in listing["items"] %}
+          <tr data-key="a{{ a.id }}">
+            <td data-label="Time" class="nowrap">{{ m.when(a.at) }}</td>
+            <td data-label="Level"><span class="state state-{{ a.level }}">{{ LEVELS[a.level] }}</span></td>
+            <td data-label="Event" class="nowrap">{{ KINDS[a.kind] }}</td>
+            <td data-label="Model" class="name">{% if a.repo_id %}<a class="cut" href="{{ with_args(model_id=a.model_id, page=None) }}" title="Show only {{ a.repo_id }}">{{ a.repo_id }}</a>{% else %}–{% endif %}</td>
+            <td data-label="What happened">{{ a.message }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% elif filtered %}
+    <p class="empty">Nothing matches these filters. <a href="{{ url_for('pages.activity') }}">Clear filters</a>.</p>
+  {% else %}
+    <p class="empty">Nothing has happened yet. <a href="{{ url_for('pages.models') }}">Add a model</a> to start.</p>
+  {% endif %}
+  {{ m.pager(listing, "entry", "entries") }}
+</div>
+{% endblock %}

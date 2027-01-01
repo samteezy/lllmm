@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Setup{% endblock %}
+{% block main %}
+<div class="narrow">
+  <h1>Set up LLLMM</h1>
+  <p>Three choices, then you can add models. Nothing is downloaded before you finish. All of this can be changed later in Settings.</p>
+  <form data-form="setup" method="post">
+    <fieldset>
+      <legend>1. Folder for the models</legend>
+      {{ m.folder_field(settings.folder) }}
+    </fieldset>
+    <fieldset>
+      <legend>2. Which quants to keep</legend>
+      {{ m.default_quants(settings.default_quants or [PRESETS[0][1]]) }}
+    </fieldset>
+    <fieldset>
+      <legend>3. Storage quota</legend>
+      <p class="hint">The most space the mirror may use. Downloads that would go over it wait.</p>
+      <div class="row">
+        <label for="quota">Quota in GB</label>
+        <input type="number" id="quota" name="quota" min="0" step="any" inputmode="decimal"{% if settings.quota_bytes is not none %} value="{{ '%g' % (settings.quota_bytes / 1e9) }}"{% endif %}>
+        <label class="check"><input type="checkbox" name="unlimited"{% if settings.quota_bytes is none %} checked{% endif %}> No limit</label>
+      </div>
+    </fieldset>
+    <p class="error" data-error role="alert" hidden></p>
+    <button class="primary">Finish setup</button>
+  </form>
+</div>
+{{ m.quant_datalist() }}
+{{ m.folder_dialog() }}
+{% endblock %}

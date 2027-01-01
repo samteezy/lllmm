@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Settings{% endblock %}
+{% macro save() %}
+  <p class="error" data-error role="alert" hidden></p>
+  <p><button class="primary">Save</button></p>
+{% endmacro %}
+{% block main %}
+<h1>Settings</h1>
+<div class="settings">
+  <section aria-labelledby="h-folder">
+    <h2 id="h-folder">Folder</h2>
+    <form data-form="folder" method="post">
+      {{ m.folder_field(settings.folder) }}
+      <p class="hint">Files are not moved. After a change, downloads wait until a rescan has matched the files.</p>
+      {{ save() }}
+    </form>
+    <p class="row"><button type="button" data-action="rescan">Rescan folder</button> <span class="hint">Compares the folder with the records.</span></p>
+    <div id="untracked" data-live>
+      <h3>Untracked model folders</h3>
+      {% if untracked["items"] %}
+        <table class="stack">
+          <thead><tr><th scope="col">Folder</th><th scope="col" class="num">Size</th><th scope="col" class="num">Files</th><th scope="col"><span class="hidden">Actions</span></th></tr></thead>
+          <tbody>
+            {% for u in untracked["items"] %}
+              <tr data-key="{{ u.path }}">
+                <th scope="row" class="name" data-label="Folder"><span class="cut" title="{{ u.path }}">{{ u.path }}</span></th>
+                <td class="num" data-label="Size">{{ u.size|size }}</td>
+                <td class="num" data-label="Files">{{ u.files }}</td>
+                <td class="actions">
+                  <button type="button" data-action="adopt" data-path="{{ u.path }}">Adopt</button>
+                  <button type="button" data-action="delete-untracked" data-path="{{ u.path }}" data-freed="{{ u.size|size }}">Delete</button>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="empty">None. Files kept after removing a model appear here.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <section aria-labelledby="h-defaults">
+    <h2 id="h-defaults">What to download</h2>
+    <form data-form="defaults" method="post">
+      <h3>Quants</h3>
+      {{ m.default_quants(settings.default_quants) }}
+      <h3>Vision files (mmproj)</h3>
+      <p class="hint">The first one the model has is used. If none match, the largest is used.</p>
+      {{ m.quant_list(settings.mmproj_preference, "Vision files") }}
+      <h3>Draft files</h3>
+      {{ m.quant_list(settings.draft_preference, "Draft files") }}
+      <p><label class="check"><input type="checkbox" name="include_loras"{% if settings.include_loras %} checked{% endif %}> Download LoRA adapters found inside model repos</label></p>
+      <p class="hint">Changes apply to models you add from now on.</p>
+      {{ save() }}
+    </form>
+  </section>
+
+  <section aria-labelledby="h-schedules">
+    <h2 id="h-schedules">Schedules</h2>
+    <form data-form="schedules" method="post">
+      {% for key, label in [("schedule_high", "High priority models"), ("schedule_normal", "All other models")] %}
+        {% set s = settings[key] %}
+        <fieldset class="row" data-schedule="{{ key }}">
+          <legend>{{ label }}</legend>
+          <label>Check every <select name="every">{{ m.options({"day": "Day", "week": "Week"}, s.every) }}</select></label>
+          <label data-weekday{% if s.every == "day" %} hidden{% endif %}>On <select name="weekday">{% for day in WEEKDAYS %}<option value="{{ loop.index0 }}"{% if s.weekday == loop.index0 %} selected{% endif %}>{{ day }}</option>{% endfor %}</select></label>
+          <label>At <input type="time" name="time" value="{{ s.time }}" required></label>
+        </fieldset>
+      {% endfor %}
+      <p class="hint">Times are in the time zone of the app, {{ settings.timezone }}.</p>
+      {{ save() }}
+    </form>
+  </section>
+
+  <section aria-labelledby="h-limits">
+    <h2 id="h-limits">Downloads and space</h2>
+    <form data-form="limits" method="post">
+      <div class="row">
+        <label for="parallel">Parallel downloads</label>
+        <input type="number" id="parallel" name="parallel_downloads" min="1" max="8" step="1" required value="{{ settings.parallel_downloads }}">
+      </div>
+      <div class="row">
+        <label for="quota">Quota in GB</label>
+        <input type="number" id="quota" name="quota" min="0" step="any" inputmode="decimal"{% if settings.quota_bytes is not none %} value="{{ '%g' % (settings.quota_bytes / 1e9) }}"{% endif %}>
+        <label class="check"><input type="checkbox" name="unlimited"{% if settings.quota_bytes is none %} checked{% endif %}> No limit</label>
+      </div>
+      <div class="row">
+        <label for="reserve">Keep free on disk, GB</label>
+        <input type="number" id="reserve" name="reserve" min="0" step="any" required value="{{ '%g' % (settings.reserve_bytes / 1e9) }}">
+      </div>
+      {{ save() }}
+    </form>
+  </section>
+
+  <section aria-labelledby="h-token">
+    <h2 id="h-token">Hugging Face token</h2>
+    {% if settings.token.source == "environment" %}
+      <p>Set by the HF_TOKEN environment variable. Change it there.</p>
+    {% else %}
+      <p>{{ "A token is saved. It is never shown again." if settings.token.set else "No token. One is only needed for gated or private repos." }}</p>
+      <form data-form="token" method="post">
+        <div class="row">
+          <label for="token">New token</label>
+          <input type="password" id="token" name="hf_token" autocomplete="off" required maxlength="512">
+        </div>
+        {{ save() }}
+      </form>
+      {% if settings.token.set %}<p><button type="button" data-action="remove-token">Remove token</button></p>{% endif %}
+    {% endif %}
+  </section>
+</div>
+{{ m.quant_datalist() }}
+{{ m.folder_dialog() }}
+{% endblock %}

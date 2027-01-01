@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Models{% endblock %}
+{% block main %}
+<div class="heading">
+  <h1>Models</h1>
+  <p id="usage" data-live class="usage">
+    {% set s = status.storage %}
+    <span>Using <b>{{ s.used_bytes|size }}</b>{% if s.quota_bytes is not none %} of {{ s.quota_bytes|size }} quota{% endif %}</span>
+    {% if s.reserved_bytes %}<span>{{ s.reserved_bytes|size }} claimed by downloads</span>{% endif %}
+    {% if s.disk_free_bytes is not none %}<span>{{ s.disk_free_bytes|size }} free on disk</span>{% endif %}
+  </p>
+</div>
+
+<form class="add" data-form="preview" method="post">
+  <label for="refs">Add models</label>
+  <textarea id="refs" name="refs" rows="3" required placeholder="owner/name or a Hugging Face URL, one per line" spellcheck="false" autocapitalize="off"></textarea>
+  <button class="primary">Preview</button>
+  <p class="error" data-error role="alert" hidden></p>
+</form>
+<section id="preview" aria-live="polite"{% if preview %} data-preview="{{ preview.id }}"{% if preview.job.status in ("queued", "running") %} data-pending{% endif %}{% endif %}>
+  {% if preview %}{% include "_preview.html" %}{% endif %}
+</section>
+
+<form class="filters" method="get" action="{{ url_for('pages.models') }}" data-filters>
+  <label>Search <input type="search" name="q" value="{{ query.q or '' }}" maxlength="200" placeholder="Part of the name"></label>
+  <label>Status <select name="status"><option value="">Any</option>{{ m.options(MODEL_STATUS, query.status) }}</select></label>
+  <label>Type <select name="kind"><option value="">Any</option>{{ m.options(KIND, query.kind) }}</select></label>
+  <label>Priority <select name="priority"><option value="">Any</option>{{ m.options(PRIORITY, query.priority) }}</select></label>
+  <label>Sort <select name="sort">{{ m.options({"repo_id": "Name", "status": "Status", "priority": "Priority", "local_bytes": "Size on disk", "last_checked_at": "Last checked", "last_changed_at": "Last changed", "added_at": "Date added"}, query.sort) }}</select></label>
+  <label>Order <select name="order">{{ m.options({"asc": "Ascending", "desc": "Descending"}, query.order) }}</select></label>
+  <input type="hidden" name="page_size" value="{{ query.page_size }}">
+  <button>Apply</button>
+  {% if filtered %}<a href="{{ url_for('pages.models') }}">Clear filters</a>{% endif %}
+</form>
+
+<div class="bulk">
+  <button type="button" data-action="sync-selected" disabled>Sync selected</button>
+  <button type="button" data-action="sync-all">Sync all</button>
+</div>
+
+<div id="models" data-live>
+  {% if listing["items"] %}
+  <table class="stack models">
+    <thead><tr>
+      <th scope="col" class="pick"><input type="checkbox" data-select-all aria-label="Select all on this page"></th>
+      {{ m.sort_header("Name", "repo_id", query) }}
+      <th scope="col">Type</th>
+      <th scope="col">Quants</th>
+      {{ m.sort_header("On disk", "local_bytes", query, "num") }}
+      {{ m.sort_header("Priority", "priority", query) }}
+      {{ m.sort_header("Status", "status", query) }}
+      {{ m.sort_header("Last checked", "last_checked_at", query) }}
+      <th scope="col">Next check</th>
+    </tr></thead>
+    <tbody>
+    {% for model in listing["items"] %}
+      <tr data-key="m{{ model.id }}">
+        <td class="pick"><input type="checkbox" data-pick value="{{ model.id }}" aria-label="Select {{ model.repo_id }}"></td>
+        <th scope="row" class="name" data-label="Name"><a class="cut" href="{{ url_for('pages.model', model_id=model.id) }}" title="{{ model.repo_id }}">{{ model.repo_id }}</a></th>
+        <td data-label="Type">{{ KIND[model.kind] }}</td>
+        <td data-label="Quants"><span class="cut quants" title="{{ model.quants|join(', ') }}">{{ model.quants|join(", ") or "–" }}</span></td>
+        <td class="num" data-label="On disk" title="Selected upstream: {{ model.selected_bytes|size }}">{{ model.local_bytes|size }}</td>
+        <td data-label="Priority">{{ PRIORITY[model.priority] }}</td>
+        <td data-label="Status" class="status">
+          {{ m.state(model.status, MODEL_STATUS) }}
+          {% if model.reason %}<span class="cut reason" title="{{ model.reason.text }}">{{ model.reason.text }}</span>{% endif %}
+        </td>
+        <td data-label="Last checked">{{ m.when(model.last_checked_at, "Never") }}</td>
+        <td data-label="Next check">{{ m.when(model.next_check_at) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% elif filtered %}
+    <p class="empty">No model matches these filters. <a href="{{ url_for('pages.models') }}">Clear filters</a>.</p>
+  {% else %}
+    <p class="empty">No models yet. Paste a Hugging Face name or URL into the box above and select Preview.</p>
+  {% endif %}
+  {{ m.pager(listing, "model") }}
+</div>
+{% endblock %}

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · LLLMM</title>
+  <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body data-page="{{ request.endpoint }}">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <span class="brand">LLLMM</span>
+    {% if status is defined %}
+    <nav aria-label="Main">
+      {% for endpoint, label in [("pages.models", "Models"), ("pages.downloads", "Downloads"), ("pages.activity", "Activity"), ("pages.settings", "Settings")] %}
+        <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == "pages.models" and request.endpoint == "pages.model") %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <div id="summary" data-live{% if active %} data-active{% endif %}>
+      {% set d = status.downloads %}
+      {% if d.active or d.queued or d.held or d.failed %}
+        <a href="{{ url_for('pages.downloads') }}">
+          {%- if d.active %}<span>{{ d.active }} downloading{% if d.bytes_per_second %} at {{ d.bytes_per_second|size }}/s{% endif %}</span>{% endif %}
+          {%- if d.queued %}<span>{{ d.queued }} queued</span>{% endif %}
+          {%- if d.held %}<span>{{ d.held }} held</span>{% endif %}
+          {%- if d.failed %}<span>{{ d.failed }} failed</span>{% endif -%}
+        </a>
+      {% endif %}
+    </div>
+    {% if status.login_required %}<button type="button" data-action="logout">Log out</button>{% endif %}
+    {% endif %}
+  </header>
+  {% if status is defined %}
+  <div id="banners" data-live>
+    {% for banner in status.banners %}
+      <div class="banner banner-{{ banner.level }}" data-key="{{ banner.code }}">
+        <strong>{{ "Problem" if banner.level == "error" else "Note" if banner.level == "info" else "Warning" }}:</strong>
+        {{ banner.text }}
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  <main id="main">{% block main %}{% endblock %}</main>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p data-text></p>
+    <p class="warning" data-warning hidden></p>
+    <label class="check" data-option hidden><input type="checkbox"> <span></span></label>
+    <p class="error" data-error role="alert" hidden></p>
+    <div class="dialog-buttons">
+      <button type="button" data-action="close-dialog">Cancel</button>
+      <button type="button" class="primary" data-confirm></button>
+    </div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

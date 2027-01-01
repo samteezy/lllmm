@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ model.repo_id }}{% endblock %}
+{% block main %}
+<p class="crumb"><a href="{{ url_for('pages.models') }}">Models</a></p>
+<div class="heading">
+  <h1 class="cut" title="{{ model.repo_id }}">{{ model.repo_id }}</h1>
+  <a href="{{ model.url }}" rel="noreferrer noopener" target="_blank">Open at source</a>
+</div>
+
+<div id="model-state" data-live data-model="{{ model.id }}">
+  <p class="facts">
+    {{ m.state(model.status, MODEL_STATUS) }}
+    <span>{{ KIND[model.kind] }}</span>
+    <span>{{ model.local_bytes|size }} on disk, {{ model.selected_bytes|size }} selected</span>
+    <span>Checked {{ m.when(model.last_checked_at, "never") }}</span>
+    {% if model.next_check_at %}<span>Next check {{ m.when(model.next_check_at) }}</span>{% endif %}
+  </p>
+  {% if model.reason %}<p class="warning">{{ model.reason.text }}</p>{% endif %}
+  {% if model.base_models and model.kind == "lora" %}<p class="hint">This LoRA adapter needs the base model {{ model.base_models|join(", ") }}.</p>{% endif %}
+  {% if model.upstream_state == "replaced" %}
+    <p><button type="button" class="primary" data-action="accept-upstream">Accept the new repo</button></p>
+  {% endif %}
+  {% if model.status in ("queued", "downloading", "waiting_space", "paused", "failed") %}
+    <p><a href="{{ url_for('pages.downloads') }}">See the downloads</a></p>
+  {% endif %}
+  {% for problem, title, files in [("missing", "Missing files", missing), ("conflict", "Changed outside LLLMM", conflicts)] %}
+    {% if files.total %}
+      <section class="attention" data-key="{{ problem }}">
+        <h2>{{ title }}: {{ files.total }}</h2>
+        <ul>
+          {% for f in files["items"][:5] %}<li class="cut" title="{{ f.path }}">{{ f.path }}</li>{% endfor %}
+          {% if files.total > 5 %}<li>and {{ files.total - 5 }} more</li>{% endif %}
+        </ul>
+        {% set ids = files["items"]|map(attribute="id")|join(",") %}
+        <p class="row">
+          {% if problem == "missing" %}
+            <button type="button" data-action="resolve" data-how="download" data-ids="{{ ids }}">Download again</button>
+            <button type="button" data-action="block-files" data-paths="{{ files['items']|map(attribute='path')|list|tojson|forceescape }}">Block</button>
+          {% else %}
+            <button type="button" data-action="overwrite" data-ids="{{ ids }}">Download upstream version</button>
+            <button type="button" data-action="resolve" data-how="keep_local" data-ids="{{ ids }}">Keep mine</button>
+          {% endif %}
+        </p>
+      </section>
+    {% endif %}
+  {% endfor %}
+</div>
+
+<div class="row toolbar" data-model="{{ model.id }}">
+  <label>Priority
+    <select data-priority-of="{{ model.id }}">
+      {% for value, label in PRIORITY.items() %}<option value="{{ value }}"{% if model.priority == value %} selected{% endif %}>{{ label }}{% if value == "high" %} (checked daily){% endif %}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="button" data-action="sync-one" data-model="{{ model.id }}">Sync now</button>
+  <button type="button" class="danger" data-action="remove-model">Remove model</button>
+</div>
+
+<h2>Quants</h2>
+<div id="quants" data-live data-model="{{ model.id }}">
+  {% if detail.quants %}
+    <p class="hint">Ticked quants are downloaded and kept current. Unticking does not delete anything.</p>
+    <table class="stack">
+      <thead><tr><th scope="col" class="pick">Keep</th><th scope="col">Quant</th><th scope="col" class="num">Size</th><th scope="col" class="num">On disk</th><th scope="col" class="num">Files</th><th scope="col">Note</th><th scope="col"><span class="hidden">Actions</span></th></tr></thead>
+      <tbody>
+        {% for q in detail.quants %}
+          {% set gone = not q.upstream or q.quant in gone_quants %}
+          <tr data-key="q{{ q.quant }}">
+            <td class="pick"><input type="checkbox" data-quant-toggle="{{ q.quant }}" aria-label="Keep {{ q.quant }}"{% if q.selected %} checked{% endif %}></td>
+            <th scope="row" data-label="Quant">{{ q.quant }}</th>
+            <td class="num" data-label="Size">{{ q.size|size if q.upstream else "–" }}</td>
+            <td class="num" data-label="On disk">{{ q.local_bytes|size if q.local_bytes else "–" }}</td>
+            <td class="num" data-label="Files">{{ q.files }}</td>
+            <td data-label="Note">{% if gone %}Not available upstream{% endif %}</td>
+            <td class="actions">{% if q.local_bytes or q.selected %}<button type="button" data-action="delete-quant" data-quant="{{ q.quant }}" data-bytes="{{ q.local_bytes }}" data-freed="{{ q.local_bytes|size }}"{% if gone %} data-gone{% endif %}>Delete</button>{% endif %}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="empty">This repo has no quants. Choose single files below.</p>
+  {% endif %}
+</div>
+
+<h2>Files</h2>
+<form class="filters" method="get" action="{{ url_for('pages.model', model_id=model.id) }}" data-filters>
+  <label>Search <input type="search" name="q" value="{{ query.q or '' }}" maxlength="200" placeholder="Part of the path"></label>
+  <label>Type <select name="category"><option value="">Any</option>{{ m.options(CATEGORY, query.category) }}</select></label>
+  <label>Status <select name="status"><option value="">Any</option>{{ m.options(FILE_STATUS, query.status) }}</select></label>
+  <label>Kept <select name="selected"><option value="">Any</option><option value="true"{% if query.selected is sameas true %} selected{% endif %}>Yes</option><option value="false"{% if query.selected is sameas false %} selected{% endif %}>No</option></select></label>
+  <input type="hidden" name="page_size" value="{{ query.page_size }}">
+  <button>Apply</button>
+  {% if filtered %}<a href="{{ url_for('pages.model', model_id=model.id) }}">Clear filters</a>{% endif %}
+</form>
+<div id="files" data-live data-model="{{ model.id }}">
+  {% if listing["items"] %}
+    <table class="stack files">
+      <thead><tr><th scope="col" class="pick">Keep</th><th scope="col">Path</th><th scope="col">Type</th><th scope="col" class="num">Size</th><th scope="col">Hash</th><th scope="col">Status</th><th scope="col"><span class="hidden">Actions</span></th></tr></thead>
+      <tbody>
+        {% for f in listing["items"] %}
+          <tr data-key="f{{ f.id }}">
+            <td class="pick"><input type="checkbox" data-file-toggle="{{ f.id }}" aria-label="Keep {{ f.path }}"{% if f.selected %} checked{% endif %}{% if f.blocked %} disabled{% endif %}></td>
+            <th scope="row" class="name" data-label="Path"><span class="cut" title="{{ f.path }}">{{ f.path }}</span></th>
+            <td data-label="Type">
+              <select data-category-of="{{ f.id }}" aria-label="Type of {{ f.path }}">
+                <option value=""{% if not f.category_overridden %} selected{% endif %}>{% if f.category_overridden %}Automatic{% else %}{{ CATEGORY[f.category] }}{% endif %}</option>
+                {% for value, label in CATEGORY.items() %}<option value="{{ value }}"{% if f.category_overridden and f.category == value %} selected{% endif %}>{{ label }}{% if not f.category_overridden and f.category == value %} (set by you){% endif %}</option>{% endfor %}
+              </select>
+            </td>
+            <td class="num" data-label="Size">{{ f.size|size }}</td>
+            <td data-label="Hash"><code title="{{ f.hash_algo }} {{ f.hash }}">{{ f.hash[:10] }}</code></td>
+            <td data-label="Status" class="status">
+              {{ m.state(f.status, FILE_STATUS) }}
+              {% if f.reason %}<span class="cut reason" title="{{ f.reason.text }}">{{ f.reason.text }}</span>{% endif %}
+            </td>
+            <td class="actions">
+              {% if f.status == "missing_local" %}
+                <button type="button" data-action="resolve" data-how="download" data-ids="{{ f.id }}">Download again</button>
+              {% elif f.status == "conflict" %}
+                <button type="button" data-action="overwrite" data-ids="{{ f.id }}">Overwrite</button>
+                <button type="button" data-action="resolve" data-how="keep_local" data-ids="{{ f.id }}">Keep mine</button>
+              {% endif %}
+              {% if f.local_bytes is not none %}
+                <button type="button" data-action="delete-file" data-id="{{ f.id }}" data-path="{{ f.path }}" data-freed="{{ f.local_bytes|size }}"{% if not f.upstream %} data-gone{% endif %}>Delete</button>
+              {% elif not f.blocked %}
+                <button type="button" data-action="block-files" data-paths="{{ [f.path]|tojson|forceescape }}">Block</button>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% elif filtered %}
+    <p class="empty">No file matches these filters. <a href="{{ url_for('pages.model', model_id=model.id) }}">Clear filters</a>.</p>
+  {% else %}
+    <p class="empty">No files are known yet. Select Sync now.</p>
+  {% endif %}
+  {{ m.pager(listing, "file") }}
+</div>
+
+<h2>Block list</h2>
+<div id="blocks" data-live data-model="{{ model.id }}">
+  {% if detail.blocks %}
+    <ul class="blocks">
+      {% for block in detail.blocks %}
+        <li data-key="b{{ block.id }}"><code>{{ block.pattern }}</code>
+          <button type="button" data-action="unblock" data-id="{{ block.id }}" aria-label="Remove {{ block.pattern }} from the block list">Remove</button></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">Nothing is blocked. Blocked files are never downloaded.</p>
+  {% endif %}
+</div>
+<form class="row" data-form="block" data-model="{{ model.id }}" method="post">
+  <label>Block a path or pattern <input type="text" name="pattern" required maxlength="1024" placeholder="Old_Support/*"></label>
+  <button>Add</button>
+  <p class="error" data-error role="alert" hidden></p>
+</form>
+
+<div id="model-facts" data-live data-repo="{{ model.repo_id }}" data-files="{{ file_count }}" data-bytes="{{ model.local_bytes }}" data-freed="{{ model.local_bytes|size }}"{% if model.upstream_state in ("removed", "replaced") or gone_quants %} data-gone{% endif %}></div>
+{% endblock %}

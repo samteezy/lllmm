@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block main %}
+<div class="narrow">
+  <h1>Log in</h1>
+  <form data-form="login" data-next="{{ target }}" method="post">
+    <label for="password">Password</label>
+    <input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
+    <p class="error" data-error role="alert" hidden></p>
+    <button class="primary">Log in</button>
+  </form>
+</div>
+{% endblock %}

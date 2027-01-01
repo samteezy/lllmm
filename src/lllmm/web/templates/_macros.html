@@ -1,0 +1,110 @@
+{% macro when(value, empty="–") -%}
+  {%- if value %}<time datetime="{{ value }}" data-relative>{{ value[:10] }} {{ value[11:16] }} UTC</time>
+  {%- else %}{{ empty }}{% endif -%}
+{%- endmacro %}
+
+{% macro state(value, names) -%}
+  <span class="state state-{{ value }}">{{ names[value] }}</span>
+{%- endmacro %}
+
+{% macro sort_header(label, key, query, class_="") -%}
+  {%- set current = query.sort == key -%}
+  {%- set next = "desc" if current and query.order == "asc" else "asc" -%}
+  <th scope="col" class="{{ class_ }}"{% if current %} aria-sort="{{ 'ascending' if query.order == 'asc' else 'descending' }}"{% endif %}>
+    <a href="{{ with_args(sort=key, order=next, page=None) }}">{{ label }}{% if current %} {{ "↑" if query.order == "asc" else "↓" }}{% endif %}</a>
+  </th>
+{%- endmacro %}
+
+{% macro pager(listing, noun, plural=none) -%}
+  {%- set pages = ((listing.total + listing.page_size - 1) // listing.page_size) or 1 -%}
+  <nav class="pager" aria-label="Pages"{% if not listing.total %} hidden{% endif %}>
+    <span>{% if listing.total %}{{ (listing.page - 1) * listing.page_size + 1 }}–{{ (listing.page - 1) * listing.page_size + listing["items"]|length }} of {% endif %}{{ listing.total }} {{ noun if listing.total == 1 else plural or noun ~ "s" }}</span>
+    <span class="pager-links">
+      {% if listing.page > 1 %}<a class="button" href="{{ with_args(page=listing.page - 1) }}" rel="prev">Previous</a>{% else %}<span class="button disabled">Previous</span>{% endif %}
+      <span>Page {{ listing.page }} of {{ pages }}</span>
+      {% if listing.page < pages %}<a class="button" href="{{ with_args(page=listing.page + 1) }}" rel="next">Next</a>{% else %}<span class="button disabled">Next</span>{% endif %}
+    </span>
+    <span class="page-sizes">Per page:
+      {% for n in PAGE_SIZES %}
+        {% if n == listing.page_size %}<b>{{ n }}</b>{% else %}<a href="{{ with_args(page_size=n, page=None) }}">{{ n }}</a>{% endif %}
+      {% endfor %}
+    </span>
+  </nav>
+{%- endmacro %}
+
+{% macro options(names, selected) -%}
+  {% for value, label in names.items() %}
+    <option value="{{ value }}"{% if selected == value %} selected{% endif %}>{{ label }}</option>
+  {% endfor %}
+{%- endmacro %}
+
+{# An ordered list of quant labels. app.js edits the chips; the form reads them back. #}
+{% macro quant_list(labels, name) -%}
+  <div class="quant-list" data-quant-list>
+    <ol class="chips" aria-label="{{ name }}: tried in this order">
+      {% for label in labels %}
+        <li class="chip" data-quant="{{ label }}">
+          <span>{{ label }}</span>
+          <button type="button" data-action="chip-earlier" aria-label="Try {{ label }} earlier">&lsaquo;</button>
+          <button type="button" data-action="chip-later" aria-label="Try {{ label }} later">&rsaquo;</button>
+          <button type="button" data-action="chip-remove" aria-label="Remove {{ label }}">&times;</button>
+        </li>
+      {% endfor %}
+    </ol>
+    <span class="chip-add">
+      <input type="text" list="quants" maxlength="64" aria-label="{{ name }}: add a quant" placeholder="Quant">
+      <button type="button" data-action="chip-add">Add</button>
+    </span>
+  </div>
+{%- endmacro %}
+
+{% macro quant_datalist() -%}
+  <datalist id="quants">{% for q in COMMON_QUANTS %}<option value="{{ q }}">{% endfor %}</datalist>
+{%- endmacro %}
+
+{% macro default_quants(slots) -%}
+  <p class="hint">Each row downloads one quant from every model: the first one in the row that the model has.
+    So “Q4_K_M, then Q4_K_S” takes Q4_K_S only when there is no Q4_K_M. Add a second row to keep a second quant.</p>
+  <ul class="slots" data-slots>
+    {% for slot in slots %}
+      <li class="slot">
+        {{ quant_list(slot, "Row " ~ loop.index) }}
+        <button type="button" data-action="slot-remove">Remove row</button>
+      </li>
+    {% endfor %}
+  </ul>
+  <template data-slot-template>
+    <li class="slot">
+      {{ quant_list([], "New row") }}
+      <button type="button" data-action="slot-remove">Remove row</button>
+    </li>
+  </template>
+  <p class="row">
+    <span>Add a row:</span>
+    {% for label, quants in PRESETS %}
+      <button type="button" data-action="slot-add" data-quants="{{ quants|join(',') }}">{{ label }}</button>
+    {% endfor %}
+    <button type="button" data-action="slot-add" data-quants="">Empty row</button>
+  </p>
+{%- endmacro %}
+
+{% macro folder_field(folder) -%}
+  <div class="row" data-folder-field data-folder="{{ folder if folder is not none else '' }}"{% if folder is none %} data-unset{% endif %}>
+    <output data-folder-name>{% if folder is none %}No folder chosen{% else %}/{{ folder }}{% endif %}</output>
+    <button type="button" data-action="pick-folder">Choose folder</button>
+  </div>
+{%- endmacro %}
+
+{% macro folder_dialog() -%}
+  <dialog id="folder-dialog" aria-labelledby="folder-title">
+    <h2 id="folder-title">Choose a folder</h2>
+    <p class="hint">Folders inside the share that is mounted for this app. Create new ones on the NAS.</p>
+    <p class="path" data-folder-path></p>
+    <ul class="folder-rows" data-folder-rows></ul>
+    <p class="error" data-error role="alert" hidden></p>
+    <div class="dialog-buttons">
+      <button type="button" data-action="close-dialog">Cancel</button>
+      <button type="button" class="primary" data-action="use-folder">Use this folder</button>
+    </div>
+  </dialog>
+{%- endmacro %}
