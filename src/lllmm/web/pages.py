@@ -37,7 +37,7 @@ def local_path(target: str | None) -> str:
     # Browsers read a backslash as a slash and drop tabs and newlines.
     if "\\" in target or not target.isprintable():
         return "/"
-    return target
+    return "/" + target[1:]
 
 
 class Pages:
@@ -87,7 +87,9 @@ class Pages:
         if page <= last:
             return None
         args = {**request.args.to_dict(), "page": str(last)}
-        return redirect(f"{request.path}?{urlencode(args)}")
+        assert request.endpoint is not None
+        path = url_for(request.endpoint, **(request.view_args or {}))
+        return redirect(f"{path}?{urlencode(args)}")
 
     # Views
 
