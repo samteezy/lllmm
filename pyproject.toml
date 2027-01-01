@@ -1,6 +1,6 @@
 [project]
 name = "lllmm"
-version = "0.2.1"
+version = "0.3.0"
 description = "Light LLM Mirror: keeps local copies of chosen Hugging Face models and keeps them current."
 readme = "README.md"
 license = "GPL-3.0-or-later"
