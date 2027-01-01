@@ -34,6 +34,7 @@ def test_names_that_are_answered(host: str) -> None:
     [
         "", "evil.com", "192.168.1.5.evil.com", "localhost.evil.com", "nas.local.evil.com", "999.999.999.999",
         "[nonsense]", "[::1", "::1", "a b", "nas:port", "nas@evil.com", "evil.com:80", ".local",
+        "[::1]evil.com", "[::1]:port", "[::1]:123456", "nas:80:80", "nas[", "[" * 5000,
         "proxy.example.org",
     ],
 )  # fmt: skip

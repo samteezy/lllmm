@@ -48,19 +48,26 @@ def allow_external_images() -> None:
     g.external_images = True
 
 
+def _port_valid(port: str) -> bool:
+    return not port or re.fullmatch(r":[0-9]{1,5}", port) is not None
+
+
 def host_allowed(header: str, extra: Sequence[str]) -> bool:
     """Only names that a public website cannot point at this machine (DNS rebinding)."""
     header = header.strip().lower()
-    match = re.fullmatch(r"(\[[^\]]*\]|[^:\[\]]*)(:[0-9]{1,5})?", header)
-    if match is None:
-        return False
-    host = match[1].rstrip(".")
-    if host.startswith("["):
+    if header.startswith("["):
+        address, bracket, port = header[1:].partition("]")
+        if not bracket or not _port_valid(port):
+            return False
         try:
-            ipaddress.IPv6Address(host[1:-1])
+            ipaddress.IPv6Address(address)
         except ValueError:
             return False
         return True
+    host, colon, port = header.partition(":")
+    if not _port_valid(colon + port):
+        return False
+    host = host.rstrip(".")
     if not re.fullmatch(r"[\w-]+(\.[\w-]+)*", host):
         return False
     if "." not in host or host.endswith(LOCAL_SUFFIXES):
@@ -111,20 +118,21 @@ class Limiter:
             return False
 
 
-def _digest(value: bytes) -> bytes:
-    return hashlib.sha256(value).digest()
+def _fingerprint(password: bytes, key: str) -> str:
+    """Slow on purpose: the login cookie holds this, and it must not help to guess the password."""
+    return hashlib.scrypt(password, salt=key.encode(), n=2**14, r=8, p=1).hex()
 
 
 class Auth:
     def __init__(self, password: str | None, key: str, clock: Callable[[], float]) -> None:
         self.limiter = Limiter(clock)
         self.required = password is not None
-        self._password = _digest((password or "").encode())
+        self._password = (password or "").encode()
         # Stored in the session, so that a new password ends the old logins.
-        self._fingerprint = hmac.new(key.encode(), self._password, "sha256").hexdigest()
+        self._fingerprint = _fingerprint(self._password, key) if self.required else ""
 
     def _check(self, given: bytes) -> bool:
-        correct = hmac.compare_digest(_digest(given), self._password)
+        correct = hmac.compare_digest(given, self._password)
         return self.limiter.attempt(request.remote_addr or "", correct)
 
     def identify(self) -> bool:
