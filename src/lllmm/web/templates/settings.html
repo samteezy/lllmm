@@ -78,6 +78,30 @@
         <label for="parallel">Parallel downloads</label>
         <input type="number" id="parallel" name="parallel_downloads" min="1" max="8" step="1" required value="{{ settings.parallel_downloads }}">
       </div>
+      {% set window = settings.speed_window %}
+      {% set mode = "schedule" if window else "never" if settings.speed_limit_mbps is none else "always" %}
+      {% set days = window.days if window else [0, 1, 2, 3, 4, 5, 6] %}
+      <fieldset data-speed>
+        <legend>Speed limit</legend>
+        <div class="row">
+          <label><span class="hidden">When to limit</span> <select name="speed_mode">{{ m.options({"never": "No limit", "always": "Always", "schedule": "On a schedule"}, mode) }}</select></label>
+          <label data-speed-for="always schedule">Limit to <input type="number" name="speed" min="1" max="100000" step="1" placeholder="No limit" value="{{ (window.limit_mbps if window else settings.speed_limit_mbps) or "" }}"> Mbps</label>
+        </div>
+        <div class="row" data-speed-for="schedule">
+          <label>Days <select name="speed_days">{{ m.options({"every": "Every day", "weekdays": "Weekdays", "weekends": "Weekends", "chosen": "Chosen days"}, day_set(days)) }}</select></label>
+          <label>From <input type="time" name="speed_start" value="{{ window.start if window else "07:00" }}"></label>
+          <label>To <input type="time" name="speed_end" value="{{ window.end if window else "20:00" }}"></label>
+        </div>
+        <div class="row" data-speed-days role="group" aria-label="Days with the limit">
+          {% for day in WEEKDAYS %}<label class="check"><input type="checkbox" name="speed_day" value="{{ loop.index0 }}"{% if loop.index0 in days %} checked{% endif %}> {{ day }}</label>{% endfor %}
+        </div>
+        <div class="row" data-speed-for="schedule">
+          <label>At other times <input type="number" name="speed_other" min="1" max="100000" step="1" placeholder="No limit" value="{{ (settings.speed_limit_mbps if window else none) or "" }}"> Mbps</label>
+        </div>
+        <p class="hint" data-speed-for="schedule">Times are in the time zone of the app, {{ settings.timezone }}. An end before the start means the next day.</p>
+        <p class="hint" id="speed-rule" data-live>Saved: {{ speed_rule(settings.speed_limit_mbps, window) }}</p>
+        <p class="hint">The limit is for all downloads together. 100 Mbps is 12.5 MB/s.</p>
+      </fieldset>
       <div class="row">
         <label for="quota">Quota in GB</label>
         <input type="number" id="quota" name="quota" min="0" step="any" inputmode="decimal"{% if settings.quota_bytes is not none %} value="{{ '%g' % (settings.quota_bytes / 1e9) }}"{% endif %}>
@@ -89,6 +113,11 @@
       </div>
       {{ save() }}
     </form>
+  </section>
+
+  <section aria-labelledby="h-sharing">
+    <h2 id="h-sharing">Serve files to other machines</h2>
+    <p>{{ "On." if sharing.enabled else "Off." }} <a href="{{ url_for('pages.sharing') }}">Let other machines on your network download the mirrored files</a></p>
   </section>
 
   <section aria-labelledby="h-token">

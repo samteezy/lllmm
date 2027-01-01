@@ -143,7 +143,7 @@ SCHEDULE = {"every": "day", "weekday": 0, "time": "03:00"}
 SETTINGS: dict[str, Any] = {
     "folder": "llm", "default_quants": [], "mmproj_preference": [], "draft_preference": [], "engram_preference": [],
     "include_loras": True, "schedule_high": SCHEDULE, "schedule_normal": SCHEDULE,
-    "parallel_downloads": 2, "quota_bytes": None, "reserve_bytes": 0, "setup_complete": True,
+    "parallel_downloads": 2, "speed_limit_mbps": None, "speed_window": None, "quota_bytes": None, "reserve_bytes": 0, "setup_complete": True,
     "token": {"set": False, "source": None}, "timezone": "UTC",
 }  # fmt: skip
 
@@ -173,7 +173,8 @@ ANSWERS: dict[str, Any] = {
     "detail": DETAIL, "remove": DELETION, "accept_upstream": JOB, "update_selection": None,
     "set_category": FILE, "resolve": None, "blocks": {"items": [BLOCK]}, "add_block": BLOCK,
     "remove_block": None, "act_on_model": None, "act_on_unit": None, "start_sync": JOB,
-    "start_rescan": JOB,
+    "start_rescan": JOB, "remove_key": None,
+    "add_key": {"id": 1, "name": "pc", "created_at": now(), "key": "k"},
 }  # fmt: skip
 
 
@@ -197,8 +198,13 @@ def faked(
     models = Recorder(calls, ChainMap({"update": MODEL}, answers))
     files = Recorder(calls, answers)
     folders = fake
+    shown = {
+        "enabled": False, "allowed": [], "keys": [], "port": 8485, "gateway": None,
+        "last_refused": None, "warnings": [],
+    }  # fmt: skip
+    sharing = Recorder(calls, ChainMap({"get": shown, "update": shown}, answers))
     container = dataclasses.replace(
-        app, settings=fake, folders=folders, space=fake, models=models, files=files,
+        app, settings=fake, sharing=sharing, folders=folders, space=fake, models=models, files=files,
         downloads=Recorder(calls, answers), activity=Recorder(calls, answers), jobs=jobs,
     )  # type: ignore[arg-type]  # fmt: skip
     yield Api(create_app(container))
@@ -208,6 +214,10 @@ def faked(
 OPERATIONS: list[tuple[str, str, Any, str, tuple[Any, ...], dict[str, Any]]] = [
     ("GET", "/settings", None, "get", (), {}),
     ("PATCH", "/settings", {"parallel_downloads": 3.0}, "update", ({"parallel_downloads": 3},), {}),
+    ("GET", "/sharing", None, "get", (), {}),
+    ("PATCH", "/sharing", {"allowed": ["10.0.0.1"]}, "update", ({"allowed": ["10.0.0.1"]},), {}),
+    ("POST", "/sharing/keys", {"name": "pc"}, "add_key", ("pc",), {}),
+    ("DELETE", "/sharing/keys/3", None, "remove_key", (3,), {}),
     ("GET", "/folders", None, "browse", ("",), {}),
     ("GET", "/folders?path=a%2Fb", None, "browse", ("a/b",), {}),
     ("GET", "/storage", None, "snapshot", (), {}),

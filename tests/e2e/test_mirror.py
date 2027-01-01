@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -557,6 +558,23 @@ def test_a_small_file_with_an_impossible_name_holds_nothing_up(mirror: Mirror) -
     odd = mirror.file(model_id, "odd\\name.txt")
     assert odd["status"] == "not_selected"
     assert odd["reason"] is not None and "Cannot be stored" in odd["reason"]["text"]
+
+
+def test_the_speed_limit_holds_over_several_files_and_can_be_lifted(mirror: Mirror) -> None:
+    files = {f"model-{i}.gguf": blob(f"m{i}", 1_500_000) for i in range(3)}
+    mirror.hub.push("acme/slow", files)
+    mirror.app.settings.update({"speed_limit_mbps": 4, "parallel_downloads": 3})
+    began = time.monotonic()
+    mirror.add("acme/slow", selected=list(files), wait=False)
+    eventually(lambda: mirror.app.queue.speed() > 0)
+    time.sleep(2)
+    done = mirror.app.db.scalar("SELECT sum(bytes_done) FROM unit_files")
+    # 4 Mbps is 500 kB/s. Without the limit all 4.5 MB would be here at once.
+    assert 0 < done < 600_000 * (time.monotonic() - began)
+    mirror.app.settings.update({"speed_limit_mbps": None})
+    mirror.settle()
+    assert mirror.disk("acme/slow") == files
+    assert time.monotonic() - began < 8
 
 
 def test_the_log_tells_what_happened(mirror: Mirror, caplog: pytest.LogCaptureFixture) -> None:

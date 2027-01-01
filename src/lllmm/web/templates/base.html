@@ -15,14 +15,14 @@
     {% if status is defined %}
     <nav aria-label="Main">
       {% for endpoint, label in [("pages.models", "Models"), ("pages.downloads", "Downloads"), ("pages.activity", "Activity"), ("pages.settings", "Settings")] %}
-        <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == "pages.models" and request.endpoint == "pages.model") %} aria-current="page"{% endif %}>{{ label }}</a>
+        <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == "pages.models" and request.endpoint == "pages.model") or (endpoint == "pages.settings" and request.endpoint == "pages.sharing") %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
     <div id="summary" data-live{% if active %} data-active{% endif %}>
       {% set d = status.downloads %}
       {% if d.active or d.queued or d.held or d.failed %}
         <a href="{{ url_for('pages.downloads') }}">
-          {%- if d.active %}<span>{{ d.active }} downloading{% if d.bytes_per_second %} at {{ d.bytes_per_second|size }}/s{% endif %}</span>{% endif %}
+          {%- if d.active %}<span>{{ d.active }} downloading{% if d.bytes_per_second %} at {{ d.bytes_per_second|speed }}{% endif %}</span>{% endif %}
           {%- if d.queued %}<span>{{ d.queued }} queued</span>{% endif %}
           {%- if d.held %}<span>{{ d.held }} held</span>{% endif %}
           {%- if d.failed %}<span>{{ d.failed }} failed</span>{% endif -%}

@@ -22,6 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from lllmm import __version__
+from lllmm.core.speed import SpeedLimit
 from lllmm.core.storage import CHUNK, new_digest, sync_folder
 from lllmm.domain import (
     DownloadTarget,
@@ -92,9 +93,16 @@ def _origin(url: str) -> tuple[str, str | None, int | None]:
 
 
 class Downloader:
-    def __init__(self, *, connect_timeout: float = 15, stall_timeout: float = 60) -> None:
+    def __init__(
+        self,
+        *,
+        connect_timeout: float = 15,
+        stall_timeout: float = 60,
+        limit: SpeedLimit | None = None,
+    ) -> None:
         self._connect_timeout = connect_timeout
         self._stall_timeout = stall_timeout
+        self._limit = limit or SpeedLimit(lambda: None)
 
     def fetch(
         self,
@@ -161,7 +169,7 @@ class Downloader:
                                 digest = new_digest(expected.algo, size)
                                 progress(0)
                             self._check_length(response, have, size, part)
-                            while chunk := self._read(response, watch):
+                            while chunk := self._read(response, watch, cancelled):
                                 if have + len(chunk) > size:
                                     part.unlink(missing_ok=True)
                                     raise DownloadFailed("The server sent more data than the file holds.")
@@ -192,9 +200,9 @@ class Downloader:
             os.fsync(file.fileno())
         sync_folder(part.parent)
 
-    @staticmethod
-    def _read(response: http.client.HTTPResponse, watch: _Watch) -> bytes:
-        chunk = response.read1(CHUNK)
+    def _read(self, response: http.client.HTTPResponse, watch: _Watch, cancelled: Cancelled) -> bytes:
+        chunk = response.read1(self._limit.wait(cancelled))
+        self._limit.spent(len(chunk))
         # A broken connection looks like the end of the file, and must not be written after.
         watch.check()
         return chunk

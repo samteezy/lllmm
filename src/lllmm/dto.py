@@ -311,6 +311,56 @@ class SelectionPatch(TypedDict):
     deselect_files: NotRequired[list[int]]
 
 
+class RefusedClient(TypedDict):
+    address: str
+    at: str
+
+
+class Sharing(TypedDict):
+    """Serving the mirrored files to other machines. Never contains the keys."""
+
+    enabled: bool
+    allowed: list[str]
+    keys: list[ShareKey]
+    port: int
+    gateway: str | None
+    last_refused: RefusedClient | None
+    warnings: list[str]
+
+
+class ShareKey(TypedDict):
+    id: int
+    name: str
+    created_at: str
+
+
+class NewShareKey(TypedDict):
+    """The only answer that contains the key itself."""
+
+    id: int
+    name: str
+    created_at: str
+    key: str
+
+
+class ShareKeyRequest(TypedDict):
+    name: str
+
+
+class SharingPatch(TypedDict):
+    enabled: NotRequired[bool]
+    allowed: NotRequired[list[str]]
+
+
+class SpeedWindow(TypedDict):
+    """When another speed limit applies. Local time."""
+
+    days: list[int]
+    start: str
+    end: str
+    limit_mbps: int | None
+
+
 class SettingsToken(TypedDict):
     """Never contains the token itself."""
 
@@ -328,6 +378,8 @@ class Settings(TypedDict):
     schedule_high: Schedule
     schedule_normal: Schedule
     parallel_downloads: int
+    speed_limit_mbps: int | None
+    speed_window: SpeedWindow | None
     quota_bytes: int | None
     reserve_bytes: int
     setup_complete: bool
@@ -345,6 +397,8 @@ class SettingsPatch(TypedDict):
     schedule_high: NotRequired[Schedule]
     schedule_normal: NotRequired[Schedule]
     parallel_downloads: NotRequired[int]
+    speed_limit_mbps: NotRequired[int | None]
+    speed_window: NotRequired[SpeedWindow | None]
     quota_bytes: NotRequired[int | None]
     reserve_bytes: NotRequired[int]
     setup_complete: NotRequired[bool]
@@ -357,6 +411,7 @@ class StatusDownloads(TypedDict):
     held: int
     failed: int
     bytes_per_second: int
+    limit_mbps: int | None
 
 
 class Status(TypedDict):
