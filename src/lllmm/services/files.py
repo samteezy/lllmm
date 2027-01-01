@@ -25,7 +25,7 @@ from lllmm.domain import (
     NotFound,
     UpstreamState,
 )
-from lllmm.interfaces import DownloadQueue, FileContent, Storage
+from lllmm.interfaces import DownloadQueue, FileContent, FoundFile, FoundFileList, Storage
 from lllmm.logs import technical
 from lllmm.services.activity import record
 from lllmm.services.models import like
@@ -74,6 +74,44 @@ class Files:
             "page": page,
             "page_size": page_size,
             "total": self._db.scalar(f"SELECT count(*) FROM files WHERE {clause}", params),
+        }
+
+    def search(
+        self,
+        *,
+        q: str | None,
+        model_id: int | None,
+        category: str | None,
+        status: str | None,
+        on_disk: bool | None,
+        page: int,
+        page_size: int,
+    ) -> FoundFileList:
+        if model_id is not None:
+            self._model(model_id)
+        where, params = ["1 = 1"], list[Any]()
+        for word in (q or "").split():
+            where.append("m.repo_id || '/' || f.path LIKE ? ESCAPE '\\'")
+            params.append(like(word))
+        for column, value in (("model_id", model_id), ("category", category), ("status", status)):
+            if value is not None:
+                where.append(f"f.{column} = ?")
+                params.append(value)
+        if on_disk is not None:
+            where.append(f"f.local_state {'IN' if on_disk else 'NOT IN'} ('present', 'conflict')")
+        source = f"FROM files f JOIN models m ON m.id = f.model_id WHERE {' AND '.join(where)}"
+        rows = self._db.all(
+            f"SELECT f.*, m.repo_id {source} ORDER BY m.repo_id COLLATE NOCASE, m.id, f.path LIMIT ? OFFSET ?",
+            (*params, page_size, (page - 1) * page_size),
+        )
+        items: list[FoundFile] = [
+            {"model_id": r["model_id"], "repo_id": r["repo_id"], **self._file(r)} for r in rows
+        ]
+        return {
+            "items": items,
+            "page": page,
+            "page_size": page_size,
+            "total": self._db.scalar(f"SELECT count(*) {source}", params),
         }
 
     def _model(self, model_id: int) -> Any:

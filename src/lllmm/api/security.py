@@ -225,6 +225,8 @@ def protect(
         response.headers.update(HEADERS)
         if g.get("external_images"):
             response.headers["Content-Security-Policy"] = _policy("'self' https: http:")
+        if response.status_code == 401:
+            response.headers["WWW-Authenticate"] = 'Bearer realm="lllmm"'
         if request.endpoint != "static":
             response.headers["Cache-Control"] = "no-store"
         return response

@@ -232,6 +232,34 @@ curl -X POST http://SERVER:8484/api/v1/syncs \
 
 Leave out the `Authorization` line if you have no password.
 
+## Connect AI agents (MCP)
+
+AI agents can use LLLMM as a remote [MCP](https://modelcontextprotocol.io) server, at
+`http://SERVER:8484/mcp` (Streamable HTTP). It is always on, with the same password as the rest of the
+app. In Claude Code, for example:
+
+```sh
+claude mcp add --transport http lllmm http://SERVER:8484/mcp \
+  --header "Authorization: Bearer $LLLMM_PASSWORD"
+```
+
+Leave out the `--header` line if you have no password. Clients that can only log in with OAuth do not
+work with a password.
+
+| Agents can | Tools |
+|---|---|
+| Search what is mirrored | `search_models`, `search_files`, `get_model` |
+| Look up and add models | `preview_models`, `get_preview`, `add_models` |
+| Keep more quants or files of a model | `select_files` |
+| Start a sync and follow it | `start_sync`, `get_job`, `list_downloads` |
+| See problems and history | `get_status`, `list_activity` |
+
+Agents cannot remove models, delete files, or change settings. The tools say whether they only read, so
+that clients can ask you before the others run. `start_sync` is marked as destructive, because a file that
+changed on Hugging Face replaces the old version here, as with every sync.
+
+The endpoint follows MCP revision 2026-07-28, and also accepts clients of 2025-11-25 and 2025-06-18.
+
 ## Upgrade and back up
 
 Back up the `config` folder. Run `docker compose stop` first, so that the database is not in use, and

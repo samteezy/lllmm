@@ -70,7 +70,7 @@ class Contract:
         self.document = document
         self._schemas: dict[str, Schema] = document["components"]["schemas"]
         for name, schema in self._schemas.items():
-            self._check_schema(schema, f"#/components/schemas/{name}")
+            self.check_schema(schema, f"#/components/schemas/{name}")
         self.operations: dict[str, Operation] = {}
         for path, item in document["paths"].items():
             for method in METHODS:
@@ -85,23 +85,37 @@ class Contract:
     def schema(self, name: str) -> Schema:
         return self._schemas[name]
 
+    def inline(self, schema: Schema) -> Schema:
+        """A copy that stands on its own: no references, and no keywords of our own."""
+        if "$ref" in schema:
+            own = {k: v for k, v in schema.items() if k != "$ref"}
+            return {**self.inline(self._schemas[self._ref_name(schema["$ref"])]), **own}
+        copy = {k: v for k, v in schema.items() if not k.startswith("x-")}
+        if "properties" in schema:
+            copy["properties"] = {k: self.inline(v) for k, v in schema["properties"].items()}
+        if "items" in schema:
+            copy["items"] = self.inline(schema["items"])
+        if "anyOf" in schema:
+            copy["anyOf"] = [self.inline(option) for option in schema["anyOf"]]
+        return copy
+
     def _operation(self, method: str, path: str, raw: dict[str, Any]) -> Operation:
         where = f"{method.upper()} {path}"
         parameters: list[Parameter] = []
         for p in raw.get("parameters", ()):
-            self._check_schema(p["schema"], f"{where} {p['name']}")
+            self.check_schema(p["schema"], f"{where} {p['name']}")
             parameters.append(Parameter(p["name"], p["in"], p.get("required", False), p["schema"]))
         body: Schema | None = None
         if "requestBody" in raw:
             body = raw["requestBody"]["content"]["application/json"]["schema"]
             assert body is not None
-            self._check_schema(body, f"{where} body")
+            self.check_schema(body, f"{where} body")
         success = next(int(code) for code in raw["responses"] if code != "default")
         return Operation(
             raw["operationId"], method, path, tuple(parameters), body, raw.get("security") == [], success
         )
 
-    def _check_schema(self, schema: Schema, where: str) -> None:
+    def check_schema(self, schema: Schema, where: str) -> None:
         unknown = schema.keys() - CHECKED - ANNOTATIONS
         if unknown:
             raise ContractError(f"{where}: unsupported keywords {sorted(unknown)}")
@@ -113,7 +127,7 @@ class Contract:
                 raise ContractError(f"{where}: $ref cannot be combined with other checks")
             return
         for option in schema.get("anyOf", ()):
-            self._check_schema(option, f"{where} anyOf")
+            self.check_schema(option, f"{where} anyOf")
         for declared in self._types(schema):
             if declared not in TYPES:
                 raise ContractError(f"{where}: unsupported type {declared}")
@@ -121,9 +135,9 @@ class Contract:
         if not isinstance(extra, bool):
             raise ContractError(f"{where}: additionalProperties must be true or false")
         for name, child in schema.get("properties", {}).items():
-            self._check_schema(child, f"{where}.{name}")
+            self.check_schema(child, f"{where}.{name}")
         if "items" in schema:
-            self._check_schema(schema["items"], f"{where}[]")
+            self.check_schema(schema["items"], f"{where}[]")
         if "pattern" in schema:
             re.compile(schema["pattern"])
 
