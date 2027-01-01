@@ -34,6 +34,9 @@ _DRAFT_FOLDERS = frozenset({"mtp", "dflash", "eagle3"})
 _LORA_FOLDERS = frozenset({"lora", "loras", "adapter", "adapters"})
 _TABLE_FOLDERS = frozenset({"ngram", "engram"})
 """Lookup tables split off a model. They are named like quants but cannot be used alone."""
+_TABLE_SUFFIX = ".gguf_file"
+"""Given to tables so that tools do not take them for models."""
+_TABLE_NAME = re.compile(r"(?:^|[-_.])(?:en|n)gram(?:[-_.]|$)", re.I)
 
 _ADAPTER_WEIGHTS = re.compile(r"^(?:adapter_model|adapters)(?:[-.].*)?\.(?:safetensors|bin)$", re.I)
 _MODEL_WEIGHTS = re.compile(r"^(?:pytorch_model|diffusion_pytorch_model|model|consolidated)[-._]", re.I)
@@ -110,7 +113,7 @@ def _quant_and_variant(n: _Name) -> tuple[str | None, str]:
             # "Q8_0/" or "Model-Q8_0/" says nothing about which model this is.
             if not rest or base.startswith(rest):
                 continue
-        elif folder.lower() in _DRAFT_FOLDERS:
+        elif folder.lower() in _DRAFT_FOLDERS | _TABLE_FOLDERS:
             continue
         kept.append(rest)
     return quant or folder_quant, "/".join([*kept, base])
@@ -136,7 +139,7 @@ def _category(n: _Name, size: int, adapter_folders: set[str], model_folders: set
         if "imatrix" in lower and (quant is None or n.stem.lower().endswith("imatrix")):
             return Category.IMATRIX
         if n.in_folder(_TABLE_FOLDERS):
-            return Category.OTHER
+            return Category.ENGRAM
         if _MMPROJ.search(n.stem):
             return Category.MMPROJ
         if lower.startswith(_DRAFT_PREFIXES) or n.in_folder(_DRAFT_FOLDERS):
@@ -146,6 +149,8 @@ def _category(n: _Name, size: int, adapter_folders: set[str], model_folders: set
         return Category.WEIGHTS
     if "imatrix" in lower and lower.endswith((".dat", ".imatrix", ".gguf_file", ".bin")):
         return Category.IMATRIX
+    if lower.endswith(_TABLE_SUFFIX) and (n.in_folder(_TABLE_FOLDERS) or _TABLE_NAME.search(n.stem)):
+        return Category.ENGRAM
     if lower.endswith((".safetensors", ".bin", ".pth", ".pt")):
         if _ADAPTER_WEIGHTS.match(n.name):
             return Category.LORA
@@ -171,10 +176,17 @@ def _family(name: str) -> str:
     return "safetensors" if ".safetensors" in lower else "bin"
 
 
+def _has_variants(n: _Name, category: Category) -> bool:
+    """Whether the name says which quant of what this is."""
+    return category is Category.ENGRAM or (
+        n.gguf and category in (Category.WEIGHTS, Category.MMPROJ, Category.DRAFT)
+    )
+
+
 def _unit_key(path: str, n: _Name, category: Category, families: dict[str, set[str]]) -> str:
     # Nothing here may depend on the number of parts: a new version can split differently.
     match category:
-        case Category.WEIGHTS | Category.MMPROJ | Category.DRAFT if n.gguf:
+        case _ if _has_variants(n, category):
             quant, variant = _quant_and_variant(n)
             return f"{category}:{variant}:{quant or ''}"
         case Category.WEIGHTS:
@@ -205,7 +217,7 @@ def _separate_copies(items: list[ClassifiedFile], names: list[_Name]) -> dict[in
         lambda: defaultdict(list)
     )
     for i, (item, n) in enumerate(zip(items, names, strict=True)):
-        if n.gguf and item.category in (Category.WEIGHTS, Category.MMPROJ, Category.DRAFT):
+        if _has_variants(n, item.category):
             sets[item.unit_key][(len(n.folders), n.folder, item.part_count is not None)].append(i)
     renamed: dict[int, str] = {}
     for key, copies in sets.items():
@@ -257,7 +269,7 @@ def classify(
     for file, n, category in zip(files, names, categories, strict=True):
         quant: str | None = None
         variant = ""
-        if n.gguf and category in (Category.WEIGHTS, Category.MMPROJ, Category.DRAFT):
+        if _has_variants(n, category):
             quant, variant = _quant_and_variant(n)
         items.append(
             ClassifiedFile(
@@ -300,9 +312,41 @@ MISSING_LISTED = 10
 """How many missing parts of a set are named."""
 
 
+def bundled_tables(files: Sequence[ClassifiedFile]) -> dict[str, set[str]]:
+    """Parts of split models that are an engram table, each with the variants of that table. Names
+    do not tell which part it is, but it is as large to the byte as the same table kept apart."""
+    tables: defaultdict[int, set[str]] = defaultdict(set)
+    for f in files:
+        if f.category is Category.ENGRAM:
+            tables[f.file.size].add(f.variant)
+    return {
+        f.file.path: tables[f.file.size]
+        for f in files
+        if f.category is Category.WEIGHTS and f.part_index is not None and f.file.size in tables
+    }
+
+
+def needs_table(files: Sequence[ClassifiedFile]) -> set[str]:
+    """Unit keys of split models whose last part is a table that the repo keeps apart, once for all
+    quants. If any quant brings its own table, a part that is not there is really missing."""
+    if not any(f.category is Category.ENGRAM for f in files) or bundled_tables(files):
+        return set()
+    missing = _gaps(files)
+    return {
+        f.unit_key
+        for f in files
+        if f.category is Category.WEIGHTS and is_gguf(f.file.path) and missing.get(f.unit_key) == [f.part_count]
+    }
+
+
 def missing_parts(files: Sequence[ClassifiedFile]) -> dict[str, list[int]]:
     """Unit keys of split sets that the repo itself does not hold completely, each with the first
     numbers that are missing: up to one more than MISSING_LISTED."""
+    apart = needs_table(files)
+    return {key: parts for key, parts in _gaps(files).items() if key not in apart}
+
+
+def _gaps(files: Sequence[ClassifiedFile]) -> dict[str, list[int]]:
     sets: defaultdict[tuple[str, str], defaultdict[int, set[int]]] = defaultdict(lambda: defaultdict(set))
     for f in files:
         if f.part_index is not None and f.part_count is not None:

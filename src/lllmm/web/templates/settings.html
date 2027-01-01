@@ -46,10 +46,10 @@
     <form data-form="defaults" method="post">
       <h3>Quants</h3>
       {{ m.default_quants(settings.default_quants) }}
-      <h3>Vision and draft files</h3>
+      <h3>Vision, draft and engram files</h3>
       {{ m.preferences(settings) }}
       <p><label class="check"><input type="checkbox" name="include_loras"{% if settings.include_loras %} checked{% endif %}> Download LoRA adapters found inside model repos</label></p>
-      <p class="hint">Changes apply to models you add from now on.</p>
+      <p class="hint">Changes to quants apply to models you add from now on. The rest also applies to your other models, the next time they are checked.</p>
       {{ save() }}
     </form>
   </section>

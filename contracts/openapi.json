@@ -1621,6 +1621,7 @@
           "weights",
           "mmproj",
           "draft",
+          "engram",
           "lora",
           "imatrix",
           "small",
@@ -2019,6 +2020,7 @@
               "weights",
               "mmproj",
               "draft",
+              "engram",
               "lora",
               "imatrix",
               "small",
@@ -2468,7 +2470,8 @@
           "category",
           "quant",
           "selected",
-          "companion"
+          "companion",
+          "has_engram"
         ],
         "properties": {
           "path": {
@@ -2493,7 +2496,11 @@
           },
           "companion": {
             "type": "boolean",
-            "description": "A vision or draft file that your defaults keep as soon as a model file is selected."
+            "description": "A vision, draft or engram file that your defaults keep as soon as a model file is selected. See has_engram for the exception."
+          },
+          "has_engram": {
+            "type": "boolean",
+            "description": "A model file that holds a table as good as the engram companion. While one is selected, that companion is not needed."
           }
         }
       },
@@ -2792,6 +2799,7 @@
           "default_quants",
           "mmproj_preference",
           "draft_preference",
+          "engram_preference",
           "include_loras",
           "schedule_high",
           "schedule_normal",
@@ -2832,6 +2840,14 @@
               "$ref": "#/components/schemas/QuantLabel"
             },
             "maxItems": 20
+          },
+          "engram_preference": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantLabel"
+            },
+            "maxItems": 20,
+            "description": "The first one a repo has is kept, unless a selected quant holds a table as large. No match keeps none, except where the model has no table of its own."
           },
           "include_loras": {
             "type": "boolean",
@@ -2927,6 +2943,14 @@
               "$ref": "#/components/schemas/QuantLabel"
             },
             "maxItems": 20
+          },
+          "engram_preference": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantLabel"
+            },
+            "maxItems": 20,
+            "description": "The first one a repo has is kept, unless a selected quant holds a table as large. No match keeps none, except where the model has no table of its own."
           },
           "include_loras": {
             "type": "boolean",

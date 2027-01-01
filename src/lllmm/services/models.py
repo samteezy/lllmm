@@ -291,6 +291,7 @@ class Models:
                 "quant": f.quant,
                 "selected": f.file.path in chosen.selected,
                 "companion": f.file.path in chosen.companions,
+                "has_engram": f.file.path in chosen.has_engram,
             }
             for f in files
         ]

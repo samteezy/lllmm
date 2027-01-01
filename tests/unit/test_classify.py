@@ -5,14 +5,15 @@ from collections import Counter
 
 import pytest
 
-from lllmm.core.classify import classify, kind, missing_parts
+from lllmm.core.classify import bundled_tables, classify, kind, missing_parts
 from lllmm.domain import Category, ClassifiedFile, FileHash, HashAlgo, ModelKind, RemoteFile
 from tests.support import listings
 
-W, P, D, L, I, S, O = (
+W, P, D, E, L, I, S, O = (
     Category.WEIGHTS,
     Category.MMPROJ,
     Category.DRAFT,
+    Category.ENGRAM,
     Category.LORA,
     Category.IMATRIX,
     Category.SMALL,
@@ -48,9 +49,9 @@ LISTINGS: dict[str, tuple[ModelKind, dict[Category, int], str, int]] = {
     ),
     "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF": (
         ModelKind.GGUF,
-        {W: 8, P: 1, S: 12, O: 8},
+        {W: 8, P: 1, E: 2, S: 12, O: 6},
         "IQ2_S IQ3_S IQ3_XXS Q2_K_XL Q3_K Q3_K_XL Q3_K_XXS Q4_K_S",
-        8,
+        0,
     ),
     "Kawon/llama3.1-food-finetune_v14_r8": (ModelKind.LORA, {L: 2, S: 2, O: 5}, "", 0),
     "Qwen/Qwen3-8B": (ModelKind.SAFETENSORS, {W: 5, S: 10}, "", 0),
@@ -93,6 +94,13 @@ LISTINGS: dict[str, tuple[ModelKind, dict[Category, int], str, int]] = {
     ),
     "openai/gpt-oss-20b": (ModelKind.SAFETENSORS, {W: 5, S: 13}, "", 0),
     "stlussea/sydney-qwen3-8b-lora": (ModelKind.GGUF, {W: 4, L: 2, S: 7, O: 1}, "F16 Q4_K_M Q5_K_M Q8_0", 0),
+    "unsloth/DeepSeek-V4.1-Flash-1214-GGUF": (
+        ModelKind.GGUF,
+        {P: 2, E: 6, I: 1},
+        "BF16 Q8_0 UD-IQ1_M UD-IQ1_S UD-IQ2_XXS UD-IQ3_S UD-IQ3_XXS UD-Q2_K_XL UD-Q3_K_XL UD-Q4_K_XL "
+        "UD-Q8_K_XL",
+        0,
+    ),
     "unsloth/Qwen3-Coder-Next-GGUF": (
         ModelKind.GGUF,
         {I: 1},
@@ -104,14 +112,14 @@ LISTINGS: dict[str, tuple[ModelKind, dict[Category, int], str, int]] = {
     ),
     "unsloth/Qwen3.8-Flash-Next-GGUF": (
         ModelKind.GGUF,
-        {P: 2, D: 7, I: 1, O: 4},
+        {P: 2, D: 7, E: 4, I: 1},
         "BF16 Q8_0 UD-IQ1_M UD-IQ1_S UD-IQ2_XS UD-IQ3_XXS UD-IQ4_XS UD-Q2_0 UD-Q2_K_XL UD-Q3_K_XL "
         "UD-Q4_K_XL UD-Q5_K_XL UD-Q6_K_XL",
         0,
     ),
     "unsloth/Qwen4-35B-A3B-GGUF": (
         ModelKind.GGUF,
-        {P: 3, D: 7, I: 1, O: 4},
+        {P: 3, D: 7, E: 4, I: 1},
         "BF16 Q8_0 UD-IQ1_M UD-IQ1_S UD-IQ2_M UD-IQ2_S UD-IQ2_XS UD-IQ2_XXS UD-IQ3_S UD-IQ3_XXS UD-IQ4_NL "
         "UD-IQ4_XS UD-Q2_K_XL UD-Q3_K_XL UD-Q4_K_M UD-Q4_K_S UD-Q4_K_XL UD-Q5_K_M UD-Q5_K_S UD-Q5_K_XL "
         "UD-Q6_K UD-Q6_K_XL UD-Q8_K_XL",
@@ -181,10 +189,64 @@ def test_split_sets_and_the_tables_beside_them() -> None:
     files = recorded("ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF")
     first = files["Qwen4-35B-A3B-GSQ-RCO-Q4_K_S-00001-of-00002.gguf"]
     assert (first.part_index, first.part_count, first.quant) == (1, 2, "Q4_K_S")
-    assert missing_parts(list(files.values()))[first.unit_key] == [2]
+    # The part that is not there is the table, which the repo holds once for all quants.
+    assert first.unit_key not in missing_parts(list(files.values()))
     table = files["ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"]
-    assert (table.category, table.quant) == (O, None)
+    assert (table.category, table.quant) == (E, "Q8_0")
     assert files["mtp-patch/mtp-patch-20261207.bin"].category is O
+
+
+@pytest.mark.parametrize(
+    ("path", "category", "quant"),
+    [
+        ("engram/m-engram-MXFP8.gguf_file", E, "MXFP8"),
+        ("m-engram-BF16.gguf_file", E, "BF16"),
+        ("tables/m.ngram.Q5_1.gguf_file", E, "Q5_1"),
+        ("ngram/m-IQ4_NL.gguf", E, "IQ4_NL"),
+        ("engram/README.md", S, None),
+        ("engram/set_split.py", S, None),
+        ("imatrix_unsloth.gguf_file", I, None),
+        ("something.gguf_file", O, None),
+        ("My-Engram-7B-Q4_K_M.gguf", W, "Q4_K_M"),
+    ],
+)
+def test_engram_tables(path: str, category: Category, quant: str | None) -> None:
+    found = one(path)
+    assert (found.category, found.quant) == (category, quant)
+
+
+def test_copies_of_a_table_are_units_of_one_variant() -> None:
+    root, folder = classify([remote("m-engram-Q8_0.gguf_file"), remote("engram/m-engram-Q8_0.gguf_file")])
+    assert root.variant == folder.variant and root.unit_key != folder.unit_key
+
+
+@pytest.mark.parametrize(
+    ("repo", "parts"),
+    [
+        ("unsloth/Qwen4-35B-A3B-GGUF", {"UD-Q4_K_XL": 2, "BF16": 3}),
+        ("unsloth/Qwen3.8-Flash-Next-GGUF", {"UD-Q4_K_XL": 4, "Q8_0": 3, "BF16": 3}),
+        ("unsloth/DeepSeek-V4.1-Flash-1214-GGUF", {"UD-IQ3_S": 8, "UD-Q4_K_XL": 8, "UD-Q8_K_XL": 8}),
+    ],
+)
+def test_the_table_inside_each_quant_is_found(repo: str, parts: dict[str, int]) -> None:
+    files = recorded(repo)
+    found = [files[path] for path in bundled_tables(list(files.values()))]
+    assert sorted(f.quant or "" for f in found) == sorted({f.quant or "" for f in files.values() if f.category is W})
+    assert parts.items() <= {f.quant: f.part_index for f in found}.items()
+
+
+def test_only_a_table_kept_apart_stands_in_for_a_part() -> None:
+    def missing(*files: RemoteFile) -> list[list[int]]:
+        return list(missing_parts(classify(files)).values())
+
+    table = remote("ngram/m-Q8_0.gguf", 500)
+    assert missing(remote("m-Q4_0-00001-of-00002.gguf"), table) == []
+    assert missing(remote("m-Q4_0-00001-of-00002.gguf")) == [[2]]
+    assert missing(remote("m-Q4_0-00002-of-00002.gguf"), table) == [[1]]
+    assert missing(remote("m-Q4_0-00001-of-00003.gguf"), table) == [[2, 3]]
+    # Another quant brings its own table, so here the part really is missing.
+    whole = (remote("m-Q8_0-00001-of-00002.gguf"), remote("m-Q8_0-00002-of-00002.gguf", 500))
+    assert missing(remote("m-Q4_0-00001-of-00002.gguf"), *whole, table) == [[2]]
 
 
 def test_lettered_and_part_of_splits() -> None:
@@ -204,7 +266,7 @@ def test_drafts_projectors_and_calibration() -> None:
     assert plain.variant == copy.variant != shared.variant
     assert plain.unit_key != copy.unit_key and "@" not in plain.unit_key
     assert flash["imatrix_unsloth.gguf_file"].category is I
-    assert flash["engram/Qwen3.8-Flash-Next-engram-Q8_0.gguf_file"].category is O
+    assert flash["engram/Qwen3.8-Flash-Next-engram-Q8_0.gguf_file"].category is E
     assert recorded("unsloth/gemma-3-4b-it-GGUF")["imatrix_unsloth.dat"].category is I
     llama = recorded("bartowski/Llama-3.3-70B-Instruct-GGUF")
     assert llama["Llama-3.3-70B-Instruct.imatrix"].category is I

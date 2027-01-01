@@ -932,7 +932,10 @@ def _rank(group: list[Any], wanted: list[list[str]]) -> int:
     if Category.WEIGHTS in categories:
         quant = next((r["quant"] for r in group if r["category"] == Category.WEIGHTS), None)
         return 10 + next((i for i, slot in enumerate(wanted) if quant in slot), len(wanted))
-    for category, rank in ((Category.SMALL, 0), (Category.MMPROJ, 100), (Category.DRAFT, 200), (Category.LORA, 300)):
+    for category, rank in (
+        (Category.SMALL, 0), (Category.MMPROJ, 100), (Category.DRAFT, 200), (Category.ENGRAM, 250),
+        (Category.LORA, 300),
+    ):  # fmt: skip
         if category in categories:
             return rank
     return 400
@@ -963,6 +966,8 @@ def _label(key: str, group: list[Any]) -> tuple[str, str]:
             kind = next((p for p in places if p in _DRAFT_KINDS), None)
             text = f"Draft {quant or ''}".strip()
             return f"{text} ({kind})" if kind else text, apart
+        case Category.ENGRAM:
+            return f"Engram {quant or ''}".strip(), apart
         case Category.LORA:
             return "LoRA adapter", folder or stem
         case Category.IMATRIX:
