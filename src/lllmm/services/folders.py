@@ -47,7 +47,7 @@ class Folders:
         relative = "" if here == share else here.relative_to(share).as_posix()
         folders: list[dto.FolderFolders] = []
         try:
-            # Synology keeps @eaDir, #recycle and dot folders next to the user's own.
+            # Some NAS systems keep @eaDir, #recycle and dot folders next to the user's own.
             names = sorted(
                 (
                     e.name

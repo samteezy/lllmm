@@ -118,7 +118,7 @@
 {% macro folder_dialog(share) -%}
   <dialog id="folder-dialog" aria-labelledby="folder-title" data-share="{{ share }}">
     <h2 id="folder-title">Choose a folder</h2>
-    <p class="hint">{{ share }} is the folder you mounted in your compose file. To add a subfolder, create it on the NAS.</p>
+    <p class="hint">{{ share }} is the folder you mounted in your compose file. To add a subfolder, create it on the server.</p>
     <p class="path" data-folder-path></p>
     <ul class="folder-rows" data-folder-rows></ul>
     <p class="error" data-error role="alert" hidden></p>

@@ -207,11 +207,11 @@ def test_hashing_can_be_cancelled_between_chunks(storage: FileStorage, tmp_path:
     assert len(asked) == 2
 
 
-def test_listing_skips_our_files_and_synology(storage: FileStorage, root: Path) -> None:
+def test_listing_skips_our_files_and_system_folders(storage: FileStorage, root: Path) -> None:
     write(storage, "b/model.gguf")
     write(storage, "a.txt")
     folder = root / "huggingface" / REPO
-    for extra in ("@eaDir/x", "b/@eaDir/model.gguf@SynoEAStream", "#recycle/old", ".lllmm-probe-1"):
+    for extra in ("@eaDir/x", "b/@eaDir/model.gguf@stream", "#recycle/old", ".lllmm-probe-1"):
         (folder / extra).parent.mkdir(parents=True, exist_ok=True)
         (folder / extra).write_bytes(b"x")
     (folder / os.fsdecode(b"bad\xff")).write_bytes(b"x")

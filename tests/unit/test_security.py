@@ -21,7 +21,7 @@ from tests.support.seed import seed
     "host",
     [
         "192.168.1.5", "192.168.1.5:8484", "10.0.0.1", "[::1]", "[fe80::1]:8484", "localhost",
-        "localhost:8484", "nas", "DiskStation:8484", "nas.local", "nas.lan.", "a.home", "x.internal",
+        "localhost:8484", "nas", "FileServer:8484", "nas.local", "nas.lan.", "a.home", "x.internal",
         "box.home.arpa", "mirror.example.org", "MIRROR.example.org:443", "proxy.example.org:8443",
     ],
 )  # fmt: skip
