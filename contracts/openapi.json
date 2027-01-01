@@ -2796,6 +2796,8 @@
           "schedule_high",
           "schedule_normal",
           "parallel_downloads",
+          "speed_limit_mbps",
+          "speed_window",
           "quota_bytes",
           "reserve_bytes",
           "setup_complete",
@@ -2847,6 +2849,26 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 8
+          },
+          "speed_limit_mbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Megabits per second for all downloads together. null: no limit."
+          },
+          "speed_window": {
+            "description": "A time window with its own limit. null: none.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpeedWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "quota_bytes": {
             "type": [
@@ -2943,6 +2965,26 @@
             "minimum": 1,
             "maximum": 8
           },
+          "speed_limit_mbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Megabits per second for all downloads together. null: no limit."
+          },
+          "speed_window": {
+            "description": "A time window with its own limit. null: none.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpeedWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "quota_bytes": {
             "type": [
               "integer",
@@ -2970,6 +3012,49 @@
             "description": "Write-only. null removes it.",
             "minLength": 1,
             "maxLength": 512
+          }
+        }
+      },
+      "SpeedWindow": {
+        "type": "object",
+        "description": "When another speed limit applies. Local time.",
+        "additionalProperties": false,
+        "required": [
+          "days",
+          "start",
+          "end",
+          "limit_mbps"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "minItems": 1,
+            "maxItems": 7,
+            "description": "0 is Monday. The days on which the window starts."
+          },
+          "start": {
+            "type": "string",
+            "description": "Local time, 24 h.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "end": {
+            "type": "string",
+            "description": "Local time, 24 h. Before the start: the next day.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          },
+          "limit_mbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Megabits per second inside the window. null: no limit."
           }
         }
       },
@@ -3015,7 +3100,8 @@
               "queued",
               "held",
               "failed",
-              "bytes_per_second"
+              "bytes_per_second",
+              "limit_mbps"
             ],
             "properties": {
               "active": {
@@ -3037,6 +3123,15 @@
               "bytes_per_second": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "limit_mbps": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1,
+                "maximum": 100000,
+                "description": "The speed limit in force now. null: no limit."
               }
             }
           }

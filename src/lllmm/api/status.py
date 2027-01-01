@@ -92,7 +92,7 @@ def build_status(app: Container, *, login_required: bool, logged_in: bool) -> dt
                 "disk_total_bytes": None,
                 "reserve_bytes": 0,
             },
-            "downloads": {"active": 0, "queued": 0, "held": 0, "failed": 0, "bytes_per_second": 0},
+            "downloads": {"active": 0, "queued": 0, "held": 0, "failed": 0, "bytes_per_second": 0, "limit_mbps": None},
         }
     counts = {
         r["status"]: r["n"]
@@ -113,5 +113,6 @@ def build_status(app: Container, *, login_required: bool, logged_in: bool) -> dt
             "held": held,
             "failed": counts.get("failed", 0),
             "bytes_per_second": app.queue.speed(),
+            "limit_mbps": app.speed.mbps(),
         },
     }

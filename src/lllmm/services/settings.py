@@ -24,6 +24,8 @@ DEFAULTS: dict[str, Any] = {
     "schedule_high": {"every": "day", "weekday": 0, "time": "03:00"},
     "schedule_normal": {"every": "week", "weekday": 6, "time": "03:00"},
     "parallel_downloads": 2,
+    "speed_limit_mbps": None,
+    "speed_window": None,
     "quota_bytes": None,
     "reserve_bytes": 10 * 1000**3,
     "setup_complete": False,
@@ -68,6 +70,13 @@ class Settings:
         for key in ("mmproj_preference", "draft_preference"):
             if key in new:
                 new[key] = _upper(new[key])
+        window = new.get("speed_window")
+        if window is not None:
+            if window["start"] == window["end"]:
+                raise InvalidInput(
+                    "The speed limit needs two different times. For a whole day, use 00:00 to 23:59."
+                )
+            new["speed_window"] = {**window, "days": sorted(set(window["days"]))}
         if TOKEN in new:
             if self._config.hf_token:
                 raise InvalidInput(

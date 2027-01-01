@@ -10,7 +10,7 @@ It runs in Docker on a NAS and checks on a schedule for files that changed.
 - It does not search Hugging Face or recommend models.
 - It does not serve files to other tools, and does not upload.
 - It does not mirror datasets or sources other than Hugging Face.
-- It has no bandwidth limit and sends no notifications outside the web page.
+- It sends no notifications outside the web page.
 
 ## Install on Synology (DSM 7.2 or later)
 
@@ -56,6 +56,17 @@ remove a model and its files, files you changed or put there yourself stay.
   are not downloaded.
 - Priorities: High (checked daily), Normal and Low. "Move to top" reorders within a priority.
 - Parallel downloads: 1 to 8, default 2. They work on one model first, then start the next.
+
+## Download speed limit
+
+There is no limit unless you set one, in Settings under "Downloads and space":
+
+- "Always": one limit at all times.
+- "On a schedule": a limit every day, such as 07:00 to 20:00, or on certain days, such as weekdays
+  08:00 to 18:00. Outside those times there is no limit, or another one that you choose.
+
+The limit is in Mbps (megabits per second) and is for all downloads together. 100 Mbps is 12.5 MB/s.
+Changes also apply to downloads that are running. Schedules use the time zone set with `TZ`.
 
 ## Where the files are
 

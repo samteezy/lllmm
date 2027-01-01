@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lllmm.config import Config
+from lllmm.core.downloader import Downloader
 from lllmm.core.gate import RESCAN_NEEDED, ProviderGate
 from lllmm.core.jobs import JobRunner
 from lllmm.core.queue import UnitQueue
 from lllmm.core.scheduler import Scheduler
 from lllmm.core.space import SpaceLedger
+from lllmm.core.speed import SpeedLimit, limit_now
 from lllmm.core.storage import FileStorage
 from lllmm.core.sync import ModelSyncer
 from lllmm.db import Database
@@ -55,6 +57,7 @@ class Container:
     gate: ProviderGate
     syncer: ModelSyncer
     scheduler: Scheduler
+    speed: SpeedLimit
 
     def start(self) -> None:
         self.runner.start()
@@ -88,7 +91,10 @@ def build(config: Config, providers: Mapping[str, Provider] | None = None) -> Co
     gate = ProviderGate()
     runner = JobRunner(db)
     space = SpaceLedger(db, storage, settings)
-    queue = UnitQueue(db, storage, space, providers, gate, settings)
+    speed = SpeedLimit(lambda: limit_now(settings))
+    queue = UnitQueue(
+        db, storage, space, providers, gate, settings, downloader=Downloader(limit=speed)
+    )
     syncer = ModelSyncer(db, providers, settings, queue, storage, gate)
     scheduler = Scheduler(db, storage, settings, runner, syncer)
     models = Models(db, providers, settings, storage, space, runner, syncer, queue, gate, scheduler)
@@ -121,4 +127,5 @@ def build(config: Config, providers: Mapping[str, Provider] | None = None) -> Co
         gate=gate,
         syncer=syncer,
         scheduler=scheduler,
+        speed=speed,
     )

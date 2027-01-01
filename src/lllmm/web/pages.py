@@ -26,7 +26,6 @@ COMMON_QUANTS = (
 DEFAULT_QUANTS = (("UD-Q4_K_XL", "Q4_K_M", "Q4_K_S"),)
 """Filled in at setup. Unsloth has the first one for most models, and others have the second."""
 ORDINALS = ("1st", "2nd", "3rd", *(f"{n}th" for n in range(4, 21)))
-WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 def local_path(target: str | None) -> str:
@@ -246,6 +245,7 @@ def register(app: Flask, container: Container, contract: Contract, auth: Auth) -
     app.jinja_env.trim_blocks = True
     app.jinja_env.lstrip_blocks = True
     app.add_template_filter(words.size, "size")
+    app.add_template_filter(words.speed, "speed")
     shared: dict[str, Any] = {
         "with_args": _with_args,
         "MODEL_STATUS": words.MODEL_STATUS,
@@ -258,7 +258,9 @@ def register(app: Flask, container: Container, contract: Contract, auth: Auth) -
         "COMMON_QUANTS": COMMON_QUANTS,
         "DEFAULT_QUANTS": DEFAULT_QUANTS,
         "ORDINALS": ORDINALS,
-        "WEEKDAYS": WEEKDAYS,
+        "WEEKDAYS": words.WEEKDAYS,
+        "day_set": words.day_set,
+        "speed_rule": words.speed_rule,
     }
     # Globals, not context: imported macros see only these.
     cast("dict[str, Any]", app.jinja_env.globals).update(shared)

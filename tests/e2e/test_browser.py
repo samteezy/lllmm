@@ -565,6 +565,61 @@ def test_settings(page: Page, serve: Serve, app: Container) -> None:
     eventually(lambda: app.settings.get()["folder"] == "other")
 
 
+def test_speed_limit(page: Page, serve: Serve, app: Container) -> None:
+    page.goto(serve(app) + "/settings")
+    form = page.locator("form[data-form=limits]")
+    mode = form.get_by_label("When to limit")
+    limit = form.get_by_label("Limit to")
+    days = form.locator("[name=speed_days]")
+    rule = page.locator("#speed-rule")
+
+    def save(text: str) -> dict[str, Any]:
+        form.get_by_role("button", name="Save").click()
+        expect(rule).to_have_text(f"Saved: {text}")
+        settings = app.settings.get()
+        return {"limit": settings["speed_limit_mbps"], "window": settings["speed_window"]}
+
+    expect(mode).to_have_value("never")
+    expect(limit).to_be_hidden()
+    mode.select_option("Always")
+    expect(days).to_be_hidden()
+    form.get_by_role("button", name="Save").click()
+    expect(form.locator("[data-error]")).to_have_text("Enter a speed limit in Mbps.")
+    limit.fill("80")
+    assert save("80 Mbps at all times.") == {"limit": 80, "window": None}
+
+    # Every day from 07:00 to 20:00 needs only the limit.
+    mode.select_option("On a schedule")
+    limit.fill("50")
+    daily = {"days": [0, 1, 2, 3, 4, 5, 6], "start": "07:00", "end": "20:00", "limit_mbps": 50}
+    text = "50 Mbps every day, 07:00 to 20:00. No limit at other times."
+    assert save(text) == {"limit": None, "window": daily}
+
+    days.select_option("Weekdays")
+    form.get_by_label("From").fill("08:00")
+    form.get_by_label("To", exact=True).fill("18:00")
+    expect(form.get_by_label("Monday")).to_be_hidden()
+    weekly = {"days": [0, 1, 2, 3, 4], "start": "08:00", "end": "18:00", "limit_mbps": 50}
+    text = "50 Mbps on weekdays, 08:00 to 18:00. No limit at other times."
+    assert save(text) == {"limit": None, "window": weekly}
+    page.reload()
+    expect(days).to_have_value("weekdays")
+
+    days.select_option("Chosen days")
+    form.get_by_label("Friday").uncheck()
+    form.get_by_label("At other times").fill("200")
+    text = "50 Mbps on Monday, Tuesday, Wednesday, Thursday, 08:00 to 18:00. 200 Mbps at other times."
+    assert save(text) == {"limit": 200, "window": {**weekly, "days": [0, 1, 2, 3]}}
+    page.reload()
+    expect(form.get_by_label("Friday")).not_to_be_checked()
+    form.get_by_label("To", exact=True).fill("08:00")
+    form.get_by_role("button", name="Save").click()
+    expect(form.locator("[data-error]")).to_contain_text("two different times")
+
+    mode.select_option("No limit")
+    assert save("No limit.") == {"limit": None, "window": None}
+
+
 def test_untracked_folders(page: Page, serve: Serve, app: Container) -> None:
     class Folders:
         def untracked(self) -> object:

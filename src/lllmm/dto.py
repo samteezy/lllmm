@@ -310,6 +310,15 @@ class SelectionPatch(TypedDict):
     deselect_files: NotRequired[list[int]]
 
 
+class SpeedWindow(TypedDict):
+    """When another speed limit applies. Local time."""
+
+    days: list[int]
+    start: str
+    end: str
+    limit_mbps: int | None
+
+
 class SettingsToken(TypedDict):
     """Never contains the token itself."""
 
@@ -326,6 +335,8 @@ class Settings(TypedDict):
     schedule_high: Schedule
     schedule_normal: Schedule
     parallel_downloads: int
+    speed_limit_mbps: int | None
+    speed_window: SpeedWindow | None
     quota_bytes: int | None
     reserve_bytes: int
     setup_complete: bool
@@ -342,6 +353,8 @@ class SettingsPatch(TypedDict):
     schedule_high: NotRequired[Schedule]
     schedule_normal: NotRequired[Schedule]
     parallel_downloads: NotRequired[int]
+    speed_limit_mbps: NotRequired[int | None]
+    speed_window: NotRequired[SpeedWindow | None]
     quota_bytes: NotRequired[int | None]
     reserve_bytes: NotRequired[int]
     setup_complete: NotRequired[bool]
@@ -354,6 +367,7 @@ class StatusDownloads(TypedDict):
     held: int
     failed: int
     bytes_per_second: int
+    limit_mbps: int | None
 
 
 class Status(TypedDict):

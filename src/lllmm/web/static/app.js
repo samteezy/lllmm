@@ -429,6 +429,38 @@ function quota(form) {
   return bytes(form.elements.quota);
 }
 
+const DAY_SETS = { every: [0, 1, 2, 3, 4, 5, 6], weekdays: [0, 1, 2, 3, 4], weekends: [5, 6] };
+
+// Shows only the fields that the chosen kind of speed limit needs.
+function showSpeedFields(form) {
+  const mode = form.elements.speed_mode.value;
+  for (const part of $$("[data-speed-for]", form)) {
+    part.hidden = !part.dataset.speedFor.split(" ").includes(mode);
+  }
+  $("[data-speed-days]", form).hidden = mode !== "schedule" || form.elements.speed_days.value !== "chosen";
+}
+
+function readSpeed(form) {
+  const { speed_mode, speed, speed_other, speed_days, speed_start, speed_end } = form.elements;
+  const mbps = (input) => (input.value === "" ? null : Number(input.value));
+  if (speed_mode.value === "never") return { speed_limit_mbps: null, speed_window: null };
+  if (speed_mode.value === "always") {
+    if (speed.value === "") throw new Error("Enter a speed limit in Mbps.");
+    return { speed_limit_mbps: mbps(speed), speed_window: null };
+  }
+  if (speed.value === "" && speed_other.value === "") throw new Error("Enter a speed limit in Mbps.");
+  if (!speed_start.value || !speed_end.value) throw new Error("Enter when the speed limit starts and ends.");
+  const days = DAY_SETS[speed_days.value]
+    || $$("[name=speed_day]:checked", form).map((box) => Number(box.value));
+  if (!days.length) throw new Error("Choose at least one day for the speed limit.");
+  return {
+    speed_limit_mbps: mbps(speed_other),
+    speed_window: {
+      days, start: speed_start.value.slice(0, 5), end: speed_end.value.slice(0, 5), limit_mbps: mbps(speed),
+    },
+  };
+}
+
 async function saveSettings(patch) {
   await api("PATCH", "/settings", patch);
   toast("Saved.");
@@ -489,6 +521,7 @@ const forms = {
   limits(form) {
     return saveSettings({
       parallel_downloads: Number(form.elements.parallel_downloads.value),
+      ...readSpeed(form),
       quota_bytes: quota(form),
       reserve_bytes: bytes(form.elements.reserve),
     });
@@ -786,6 +819,8 @@ document.addEventListener("change", (event) => {
     updateTotals();
   } else if (control.name === "every") {
     $("[data-weekday]", control.closest("fieldset")).hidden = control.value === "day";
+  } else if (control.name === "speed_mode" || control.name === "speed_days") {
+    showSpeedFields(form);
   } else if (control.name === "quota") {
     control.form.elements.unlimited.checked = control.value === "";
   }
@@ -796,6 +831,7 @@ document.addEventListener("visibilitychange", () => {
   else changed();
 });
 
+for (const part of $$("[data-speed]")) showSpeedFields(part.closest("form"));
 localise(document);
 updatePicked();
 updateTotals();
