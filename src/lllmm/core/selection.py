@@ -1,30 +1,186 @@
-"""Chooses which files of a repo to keep. Thin version."""
+"""Chooses which files of a repo to keep: block list first, then the user's choices, then rules."""
 
 from __future__ import annotations
 
+import re
+from collections import defaultdict
 from collections.abc import Sequence
 
-from lllmm.domain import Category, ClassifiedFile, Reason
+from lllmm.core import classify
+from lllmm.domain import Category, ClassifiedFile, ModelKind, Reason
 from lllmm.interfaces import Selection, SelectionRules
+
+_COPY_FOLDERS = frozenset({"original", "metal"})
+
+
+def _folder(path: str) -> str:
+    return path.rpartition("/")[0]
+
+
+def _matcher(patterns: Sequence[str]) -> re.Pattern[str] | None:
+    """Only * and ? are special, and * also crosses slashes."""
+    if not patterns:
+        return None
+    parts = [
+        "".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in pattern)
+        for pattern in patterns
+    ]
+    return re.compile("|".join(f"(?:{part})" for part in parts), re.DOTALL)
+
+
+def _units(files: Sequence[ClassifiedFile]) -> dict[str, list[ClassifiedFile]]:
+    units: defaultdict[str, list[ClassifiedFile]] = defaultdict(list)
+    for f in files:
+        units[f.unit_key].append(f)
+    return units
+
+
+def _first_copy(keys: Sequence[str]) -> str:
+    # classify marks further copies of the same file with "@".
+    return min(keys, key=lambda key: ("@" in key, key))
+
+
+def _preferred(files: Sequence[ClassifiedFile], preference: Sequence[str]) -> set[str]:
+    """One projector or draft per variant: the first preferred quant there is, else the largest."""
+    variants: defaultdict[tuple[Category, str], list[ClassifiedFile]] = defaultdict(list)
+    for f in files:
+        variants[(f.category, f.variant)].append(f)
+    chosen: set[str] = set()
+    for group in variants.values():
+        units = _units(group)
+        for label in preference:
+            keys = [key for key, unit in units.items() if unit[0].quant == label.upper()]
+            if keys:
+                key = _first_copy(keys)
+                break
+        else:
+            key = max(sorted(units), key=lambda k: ("@" not in k, sum(f.file.size for f in units[k])))
+        chosen.update(f.file.path for f in units[key])
+    return chosen
+
+
+def _extra_copies(weights: Sequence[ClassifiedFile]) -> set[str]:
+    """Second copies of full weights. Only ever extra when something else is the main copy."""
+    with_safetensors = {_folder(f.file.path) for f in weights if f.file.path.endswith(".safetensors")}
+    extra: set[str] = set()
+    for f in weights:
+        path = f.file.path
+        *folders, name = path.split("/")
+        if (
+            _COPY_FOLDERS.intersection(x.lower() for x in folders)
+            or name.lower().startswith("consolidated")
+            or (name.lower().endswith((".bin", ".pth", ".pt")) and _folder(path) in with_safetensors)
+        ):
+            extra.add(path)
+    return extra if len(extra) < len(weights) else set()
+
+
+def _quant_list(quants: Sequence[str]) -> str:
+    return ", ".join(sorted(quants))
+
+
+def _choose_quants(
+    weights: Sequence[ClassifiedFile], wanted: tuple[tuple[str, ...], ...]
+) -> tuple[set[str], tuple[tuple[str, ...], ...], Reason | None]:
+    """(paths to take, the wanted lists cut down to what they chose, why the user must choose)."""
+    quants: defaultdict[str, defaultdict[str, list[ClassifiedFile]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    for f in weights:
+        if f.quant:
+            quants[f.quant][f.variant].append(f)
+    paths: set[str] = set()
+    cut: list[tuple[str, ...]] = []
+    ambiguous: list[str] = []
+    matched = False
+    for slot in wanted:
+        hit = next((label for label in (x.upper() for x in slot) if label in quants), None)
+        if hit is None:
+            cut.append(slot)
+        elif len(quants[hit]) > 1:
+            cut.append(slot)
+            ambiguous.append(f"{hit} matches several models here: {', '.join(sorted(quants[hit]))}.")
+        else:
+            cut.append((hit,))
+            matched = True
+            units = _units(next(iter(quants[hit].values())))
+            paths.update(f.file.path for f in units[_first_copy(list(units))])
+
+    problem = None
+    if ambiguous:
+        text = " ".join(dict.fromkeys(ambiguous))
+        problem = Reason("ambiguous_quant", f"{text} Choose which to keep.")
+    elif not matched:
+        if not quants:
+            text = "The model files here have no quant label. Choose which to keep."
+        elif not any(wanted):
+            there = _quant_list(list(quants))
+            text = f"No quant is set to be kept. Available: {there}. Choose which to keep."
+        else:
+            asked = " or ".join(dict.fromkeys(label for slot in wanted for label in slot))
+            text = f"No {asked} here. Available: {_quant_list(list(quants))}. Choose which to keep."
+        problem = Reason("no_quant_match", text)
+    return paths, tuple(cut), problem
+
+
+def _missing_reason(files: Sequence[ClassifiedFile], selected: frozenset[str]) -> Reason | None:
+    missing = classify.missing_parts(files)
+    for f in files:
+        if f.file.path in selected and f.unit_key in missing:
+            numbers = ", ".join(str(n) for n in missing[f.unit_key])
+            name = f.quant or f.file.path
+            return Reason(
+                "parts_missing_upstream",
+                f"{name} is incomplete at the source: part {numbers} of {f.part_count} is not there. "
+                "Choose another quant, or wait until the source adds it.",
+            )
+    return None
 
 
 def select(files: Sequence[ClassifiedFile], rules: SelectionRules) -> Selection:
-    quants = {f.quant for f in files if f.category is Category.WEIGHTS and f.quant}
-    chosen: list[tuple[str, ...]] = []
-    for slot in rules.wanted:
-        hit = next((q for q in slot if q in quants), None)
-        chosen.append((hit,) if hit else slot)
-    keep = {slot[0] for slot in chosen if slot[0] in quants}
-    selected = {
+    block = _matcher(rules.blocked)
+    blocked = frozenset(f.file.path for f in files if block and block.fullmatch(f.file.path))
+    weights = [f for f in files if f.category is Category.WEIGHTS]
+    gguf_repo = classify.kind(files) is ModelKind.GGUF
+    gguf_weights = [f for f in weights if classify.is_gguf(f.file.path)]
+    plain_weights = [f for f in weights if not classify.is_gguf(f.file.path)]
+    extra = set[str]() if gguf_repo else _extra_copies(plain_weights)
+
+    picked: set[str] = set()
+    wanted = rules.wanted
+    problem: Reason | None = None
+    if gguf_weights:
+        picked, wanted, problem = _choose_quants(gguf_weights, rules.wanted)
+    if not gguf_repo:
+        picked |= {f.file.path for f in plain_weights if f.file.path not in extra}
+    by_hand = any(rules.overrides.get(f.file.path) for f in weights)
+    # A projector or draft is no use without the model it belongs to.
+    if picked or by_hand or not weights:
+        picked |= _preferred([f for f in files if f.category is Category.MMPROJ], rules.mmproj)
+        picked |= _preferred([f for f in files if f.category is Category.DRAFT], rules.draft)
+    if rules.include_loras or not weights:
+        picked |= {f.file.path for f in files if f.category is Category.LORA}
+
+    # Config and tokenizer files go with the weights in their folder: without them they are no use.
+    weight_folders = {_folder(f.file.path) for f in plain_weights} - {""}
+    kept_folders = {
+        _folder(f.file.path) for f in plain_weights if rules.overrides.get(f.file.path, f.file.path in picked)
+    }
+    for f in files:
+        if f.category is not Category.SMALL:
+            continue
+        path = f.file.path
+        folder = _folder(path)
+        in_copy = bool(extra) and bool(_COPY_FOLDERS.intersection(x.lower() for x in folder.split("/")))
+        if folder in kept_folders or not (folder in weight_folders or in_copy):
+            picked.add(path)
+
+    selected = frozenset(
         f.file.path
         for f in files
-        if rules.overrides.get(
-            f.file.path,
-            f.category in (Category.SMALL, Category.MMPROJ)
-            or (f.category is Category.WEIGHTS and (f.quant in keep or not quants)),
-        )
-    }
-    problem = None
-    if quants and not keep:
-        problem = Reason("no_quant_match", "None of your quants here. Available: " + ", ".join(sorted(quants)))
-    return Selection(frozenset(selected), frozenset(), tuple(chosen), problem)
+        if f.file.path not in blocked and rules.overrides.get(f.file.path, f.file.path in picked)
+    )
+    # Once the user has chosen model files by hand, unmatched quants are no longer news.
+    if by_hand:
+        problem = None
+    return Selection(selected, blocked, wanted, problem or _missing_reason(files, selected))
