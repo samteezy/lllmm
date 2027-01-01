@@ -24,6 +24,9 @@ def register(app: Flask) -> None:
         status = response.status_code
         if request.method in _READS and (status < 400 or status in _EXPECTED):
             return response
+        # A POST to /mcp that only reads.
+        if g.get("quiet") and status < 400:
+            return response
         level = logging.ERROR if status >= 500 else logging.WARNING if status >= 400 else logging.INFO
         # The path only: a query can hold what someone searched for.
         log.log(

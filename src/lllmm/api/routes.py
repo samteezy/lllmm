@@ -157,11 +157,11 @@ def _view(contract: Contract, operation: Operation, handler: Handler) -> Callabl
         query, issues = contract.parse_parameters(operation, "query", request.args.to_dict(flat=False))
         body: Any = None
         if operation.body is not None:
-            body = _json_body()
+            body = json_body()
             issues += contract.validate(operation.body, body, "body")
         if issues:
             raise _invalid(issues)
-        result = handler(Call(path, query, _integers(body)))
+        result = handler(Call(path, query, integers(body)))
         if operation.success == 204:
             return Response(status=204)
         response = jsonify(result)
@@ -184,7 +184,7 @@ def _refuse_constant(name: str) -> None:
     raise ValueError(f"{name} is not JSON")
 
 
-def _json_body() -> Any:
+def json_body() -> Any:
     data = request.get_data()
     if not data:
         raise RequestError("A JSON body is needed.", code="invalid_json")
@@ -197,12 +197,12 @@ def _json_body() -> Any:
     return body
 
 
-def _integers(value: Any) -> Any:
+def integers(value: Any) -> Any:
     """The contract has no fractions, but 2.0 is a valid integer in JSON Schema."""
     if isinstance(value, float):
         return int(value)
     if isinstance(value, list):
-        return [_integers(v) for v in cast(list[Any], value)]
+        return [integers(v) for v in cast(list[Any], value)]
     if isinstance(value, dict):
-        return {k: _integers(v) for k, v in cast(dict[str, Any], value).items()}
+        return {k: integers(v) for k, v in cast(dict[str, Any], value).items()}
     return value

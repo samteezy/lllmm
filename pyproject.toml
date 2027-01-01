@@ -1,6 +1,6 @@
 [project]
 name = "lllmm"
-version = "0.2.1"
+version = "0.3.0"
 description = "Light LLM Mirror: keeps local copies of chosen Hugging Face models and keeps them current."
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -19,6 +19,7 @@ dev = [
   "jsonschema>=4.23",
   "schemathesis>=4",
   "playwright>=1.49",
+  "mcp>=2.4",
 ]
 
 [build-system]

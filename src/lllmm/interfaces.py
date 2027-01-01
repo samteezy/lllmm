@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TypedDict
 
 from lllmm import dto
 from lllmm.domain import (
@@ -341,6 +341,18 @@ class ModelsService(Protocol):
     def start_rescan(self) -> dto.Job: ...
 
 
+class FoundFile(dto.File):
+    model_id: int
+    repo_id: str
+
+
+class FoundFileList(TypedDict):
+    items: list[FoundFile]
+    page: int
+    page_size: int
+    total: int
+
+
 class FilesService(Protocol):
     def listing(
         self,
@@ -353,6 +365,20 @@ class FilesService(Protocol):
         page: int,
         page_size: int,
     ) -> dto.FileList: ...
+
+    def search(
+        self,
+        *,
+        q: str | None,
+        model_id: int | None,
+        category: str | None,
+        status: str | None,
+        on_disk: bool | None,
+        page: int,
+        page_size: int,
+    ) -> FoundFileList:
+        """Files of all models, or of one. Every word of `q` must be in "owner/repo/path"."""
+        ...
 
     def read(self, model_id: int, file_id: int, limit: int) -> FileContent:
         """The start of a downloaded file. Raises NotFound if it is not on disk."""
