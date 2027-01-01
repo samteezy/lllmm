@@ -57,7 +57,7 @@ log = logging.getLogger(__name__)
 _OPEN = "status NOT IN ('done', 'cancelled')"
 _PRIORITY = "CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END"
 _PART = re.compile(r"(-\d{3,6}-of-\d{3,6}\.\w+|\.gguf\.part\d+of\d+|\.gguf-split-[a-z]|\.\w+)$", re.I)
-_DRAFT_KINDS = ("mtp", "dflash", "eagle3")
+_DRAFT_KINDS = ("mtp", "dflash", "dspark", "eagle3")
 _RETRY_SWAP = 1.0
 _HASH_LATER = 64 * 1024 * 1024
 """Files larger than this are not hashed while a request waits."""
@@ -932,7 +932,10 @@ def _rank(group: list[Any], wanted: list[list[str]]) -> int:
     if Category.WEIGHTS in categories:
         quant = next((r["quant"] for r in group if r["category"] == Category.WEIGHTS), None)
         return 10 + next((i for i, slot in enumerate(wanted) if quant in slot), len(wanted))
-    for category, rank in ((Category.SMALL, 0), (Category.MMPROJ, 100), (Category.DRAFT, 200), (Category.LORA, 300)):
+    for category, rank in (
+        (Category.SMALL, 0), (Category.MMPROJ, 100), (Category.DRAFT, 200), (Category.ENGRAM, 250),
+        (Category.LORA, 300),
+    ):  # fmt: skip
         if category in categories:
             return rank
     return 400
@@ -963,6 +966,8 @@ def _label(key: str, group: list[Any]) -> tuple[str, str]:
             kind = next((p for p in places if p in _DRAFT_KINDS), None)
             text = f"Draft {quant or ''}".strip()
             return f"{text} ({kind})" if kind else text, apart
+        case Category.ENGRAM:
+            return f"Engram {quant or ''}".strip(), apart
         case Category.LORA:
             return "LoRA adapter", folder or stem
         case Category.IMATRIX:

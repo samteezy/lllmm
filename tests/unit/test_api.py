@@ -141,7 +141,7 @@ STORAGE: dict[str, Any] = {
 PREVIEW: dict[str, Any] = {"id": 7, "job": JOB, "items": [], "selected_bytes": 0, "storage": STORAGE}
 SCHEDULE = {"every": "day", "weekday": 0, "time": "03:00"}
 SETTINGS: dict[str, Any] = {
-    "folder": "llm", "default_quants": [], "mmproj_preference": [], "draft_preference": [],
+    "folder": "llm", "default_quants": [], "mmproj_preference": [], "draft_preference": [], "engram_preference": [],
     "include_loras": True, "schedule_high": SCHEDULE, "schedule_normal": SCHEDULE,
     "parallel_downloads": 2, "quota_bytes": None, "reserve_bytes": 0, "setup_complete": True,
     "token": {"set": False, "source": None}, "timezone": "UTC",

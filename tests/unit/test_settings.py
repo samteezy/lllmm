@@ -21,10 +21,11 @@ def test_defaults(make_app: Callable[[], Container]) -> None:
 
 def test_quants_are_tidied(app: Container) -> None:
     settings = app.settings.update(
-        {"default_quants": [["ud-q4_k_m", "Q4_K_M", "q4_k_m"]], "mmproj_preference": ["f16"]}
+        {"default_quants": [["ud-q4_k_m", "Q4_K_M", "q4_k_m"]], "mmproj_preference": ["f16"], "engram_preference": ["bf16"]}
     )
     assert settings["default_quants"] == [["UD-Q4_K_M", "Q4_K_M"]]
     assert settings["mmproj_preference"] == ["F16"]
+    assert settings["engram_preference"] == ["BF16"]
 
 
 def test_listeners_hear_only_about_changes(app: Container) -> None:

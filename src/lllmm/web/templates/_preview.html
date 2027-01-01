@@ -42,7 +42,7 @@
             <ul class="file-picks">
               {% for f in item.files %}
                 <li><label class="check">
-                  <input type="checkbox" data-file value="{{ f.path }}" data-size="{{ f.size }}"{% if f.category == "weights" %} data-weights{% if f.quant %} data-file-quant="{{ f.quant }}"{% endif %}{% endif %}{% if f.companion %} data-companion{% endif %}{% if f.selected %} checked{% endif %}>
+                  <input type="checkbox" data-file value="{{ f.path }}" data-size="{{ f.size }}"{% if f.category == "weights" %} data-weights{% if f.quant %} data-file-quant="{{ f.quant }}"{% endif %}{% endif %}{% if f.has_engram %} data-has-engram{% endif %}{% if f.companion %} {{ "data-engram" if f.category == "engram" else "data-companion" }}{% endif %}{% if f.selected %} checked{% endif %}>
                   <span class="cut" title="{{ f.path }}">{{ f.path }}</span>
                 </label><span class="kind">{{ CATEGORY[f.category] }}</span><span class="num">{{ f.size|size }}</span></li>
               {% endfor %}

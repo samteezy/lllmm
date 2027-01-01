@@ -64,6 +64,19 @@ def test_copies_of_a_quant_show_the_size_that_downloads(running: World) -> None:
     assert item["quants"] == [{"quant": "Q4_K_M", "size": 3000, "selected": True}]
 
 
+def test_preview_says_which_files_hold_the_engram(running: World) -> None:
+    running.push(REPO, {
+        "m-Q4_K_M-00001-of-00002.gguf": blob("a"), "m-Q4_K_M-00002-of-00002.gguf": blob("s", 400),
+        "m-Q8_0-00001-of-00002.gguf": blob("a"), "m-Q8_0-00002-of-00002.gguf": blob("l", 800),
+        "engram/m-engram-IQ4_NL.gguf_file": blob("s", 400), "engram/m-engram-Q8_0.gguf_file": blob("l", 800),
+    })  # fmt: skip
+    [item] = preview(running, REPO)["items"]
+    table = "engram/m-engram-Q8_0.gguf_file"
+    assert [f["path"] for f in item["files"] if f["has_engram"]] == ["m-Q8_0-00002-of-00002.gguf"]
+    assert [f["path"] for f in item["files"] if f["companion"]] == [table]
+    assert table in {f["path"] for f in item["files"] if f["selected"]}
+
+
 def test_a_rate_limit_marks_the_lines_and_pauses_the_source(running: World) -> None:
     running.push(REPO, GGUF)
     running.source.errors = [RateLimited("The source asked to slow down.", retry_after=60)]
