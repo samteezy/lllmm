@@ -1,0 +1,3269 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "LLLMM API",
+    "version": "1.0.0",
+    "description": "Everything the web interface does goes through this API. Changes need Content-Type: application/json when they have a body, and are refused from other websites. If a password is set, log in with POST /session or send it as a bearer token."
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "security": [
+    {
+      "session": []
+    },
+    {
+      "bearer": []
+    }
+  ],
+  "paths": {
+    "/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "App state for the header and banners",
+        "tags": [
+          "app"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/session": {
+      "post": {
+        "operationId": "login",
+        "summary": "Log in to the GUI",
+        "tags": [
+          "app"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      },
+      "delete": {
+        "operationId": "logout",
+        "summary": "Log out",
+        "tags": [
+          "app"
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": []
+      }
+    },
+    "/settings": {
+      "get": {
+        "operationId": "getSettings",
+        "summary": "Read settings",
+        "tags": [
+          "settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateSettings",
+        "summary": "Change settings",
+        "tags": [
+          "settings"
+        ],
+        "description": "Only the fields you send change. A new folder pauses downloads until a rescan, which starts by itself.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/folders": {
+      "get": {
+        "operationId": "listFolders",
+        "summary": "Browse folders in the mounted share",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024,
+              "default": ""
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Folder"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/storage": {
+      "get": {
+        "operationId": "getStorage",
+        "summary": "Space used, quota and free space",
+        "tags": [
+          "settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Storage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/untracked": {
+      "get": {
+        "operationId": "listUntracked",
+        "summary": "Model folders on disk that no model uses",
+        "tags": [
+          "settings"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UntrackedList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/untracked/adopt": {
+      "post": {
+        "operationId": "adoptUntracked",
+        "summary": "Mirror an untracked folder again",
+        "tags": [
+          "settings"
+        ],
+        "description": "Adds the model with the files that are there. Files that match upstream are kept, not downloaded again.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UntrackedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/untracked/delete": {
+      "post": {
+        "operationId": "deleteUntracked",
+        "summary": "Delete an untracked folder",
+        "tags": [
+          "settings"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UntrackedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/previews": {
+      "post": {
+        "operationId": "createPreview",
+        "summary": "Look up repos before adding them",
+        "tags": [
+          "models"
+        ],
+        "description": "Nothing is added or downloaded. Poll the preview until its job is done.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/previews/{preview_id}": {
+      "get": {
+        "operationId": "getPreview",
+        "summary": "Read a preview",
+        "tags": [
+          "models"
+        ],
+        "parameters": [
+          {
+            "name": "preview_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models": {
+      "get": {
+        "operationId": "listModels",
+        "summary": "List models",
+        "tags": [
+          "models"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Part of the name.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ModelStatus"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ModelKind"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Priority"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "repo_id",
+                "status",
+                "priority",
+                "local_bytes",
+                "last_checked_at",
+                "last_changed_at",
+                "added_at"
+              ],
+              "default": "repo_id"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "asc"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "addModels",
+        "summary": "Add models from a preview",
+        "tags": [
+          "models"
+        ],
+        "description": "Downloads are queued at once.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddModelsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddModelsResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}": {
+      "get": {
+        "operationId": "getModel",
+        "summary": "One model with its quants and block list",
+        "tags": [
+          "models"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateModel",
+        "summary": "Change priority",
+        "tags": [
+          "models"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Model"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeModel",
+        "summary": "Stop mirroring a model",
+        "tags": [
+          "models"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "delete_files",
+            "in": "query",
+            "required": false,
+            "description": "Also delete its files. Otherwise they become untracked.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}/accept-upstream": {
+      "post": {
+        "operationId": "acceptUpstream",
+        "summary": "Follow a repo that was replaced upstream",
+        "tags": [
+          "models"
+        ],
+        "description": "Unfreezes the model. Local files are replaced by the new repo's versions once those are verified.",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}/selection": {
+      "patch": {
+        "operationId": "updateSelection",
+        "summary": "Choose quants and files",
+        "tags": [
+          "files"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectionPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}/files": {
+      "get": {
+        "operationId": "listFiles",
+        "summary": "List a model's files",
+        "tags": [
+          "files"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Part of the path.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Category"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileStatus"
+            }
+          },
+          {
+            "name": "selected",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}/files/{file_id}": {
+      "patch": {
+        "operationId": "updateFile",
+        "summary": "Correct a file's type",
+        "tags": [
+          "files"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilePatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/File"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}/deletions": {
+      "post": {
+        "operationId": "deleteFiles",
+        "summary": "Delete local files",
+        "tags": [
+          "files"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}/resolutions": {
+      "post": {
+        "operationId": "resolveFiles",
+        "summary": "Decide what to do with missing or conflicting files",
+        "tags": [
+          "files"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDetail"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}/blocks": {
+      "get": {
+        "operationId": "listBlocks",
+        "summary": "Read the block list",
+        "tags": [
+          "files"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockRuleList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "addBlock",
+        "summary": "Block a path or pattern",
+        "tags": [
+          "files"
+        ],
+        "description": "Existing local files stay. Running downloads of matching files are cancelled.",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlockRuleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockRule"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}/blocks/{block_id}": {
+      "delete": {
+        "operationId": "removeBlock",
+        "summary": "Remove a block rule",
+        "tags": [
+          "files"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "block_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/models/{model_id}/downloads/actions": {
+      "post": {
+        "operationId": "actOnModelDownloads",
+        "summary": "Pause, resume, retry, cancel or move a model's downloads",
+        "tags": [
+          "downloads"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelDownloadAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/downloads": {
+      "get": {
+        "operationId": "listDownloads",
+        "summary": "The queue, grouped by model, in the order it runs",
+        "tags": [
+          "downloads"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/downloads/{unit_id}/actions": {
+      "post": {
+        "operationId": "actOnDownload",
+        "summary": "Pause, resume, retry or cancel one download",
+        "tags": [
+          "downloads"
+        ],
+        "parameters": [
+          {
+            "name": "unit_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitAction"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/syncs": {
+      "post": {
+        "operationId": "startSync",
+        "summary": "Check models for changes now",
+        "tags": [
+          "sync"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/rescans": {
+      "post": {
+        "operationId": "startRescan",
+        "summary": "Compare the folder with the records",
+        "tags": [
+          "sync"
+        ],
+        "description": "Hashes files that are new or changed, and adopts those that match.",
+        "responses": {
+          "202": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/jobs/{job_id}": {
+      "get": {
+        "operationId": "getJob",
+        "summary": "Follow a long task",
+        "tags": [
+          "sync"
+        ],
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/activity": {
+      "get": {
+        "operationId": "listActivity",
+        "summary": "History, newest first",
+        "tags": [
+          "activity"
+        ],
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Level"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ActivityKind"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "lllmm_session"
+      },
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Anything that went wrong",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Activity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "level",
+          "model_id",
+          "repo_id",
+          "message"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "at": {
+            "type": "string",
+            "description": "UTC time, ISO 8601.",
+            "format": "date-time"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ActivityKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "model_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "May name a model that was removed since.",
+            "minimum": 1
+          },
+          "repo_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ActivityKind": {
+        "type": "string",
+        "enum": [
+          "model_added",
+          "model_removed",
+          "synced",
+          "downloaded",
+          "updated",
+          "deleted",
+          "blocked",
+          "upstream_changed",
+          "conflict",
+          "missing",
+          "held",
+          "error",
+          "settings"
+        ]
+      },
+      "ActivityList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Activity"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "description": "Items matching the filters, over all pages.",
+            "minimum": 0
+          }
+        }
+      },
+      "AddModelsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "preview_id",
+          "items"
+        ],
+        "properties": {
+          "preview_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "repo_id"
+              ],
+              "properties": {
+                "repo_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "priority": {
+                  "$ref": "#/components/schemas/Priority"
+                },
+                "selected": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "maxItems": 20000,
+                  "description": "Exact files to keep. Leave out to use the preview's selection."
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        }
+      },
+      "AddModelsResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            },
+            "description": "Includes models that were already there."
+          }
+        }
+      },
+      "Banner": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "level",
+          "code",
+          "text"
+        ],
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/Level"
+          },
+          "code": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "BlockRule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "pattern",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pattern": {
+            "type": "string",
+            "description": "A path, or a pattern with * and ?."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "UTC time, ISO 8601.",
+            "format": "date-time"
+          }
+        }
+      },
+      "BlockRuleList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockRule"
+            }
+          }
+        }
+      },
+      "BlockRuleRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pattern"
+        ],
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        }
+      },
+      "Category": {
+        "type": "string",
+        "enum": [
+          "weights",
+          "mmproj",
+          "draft",
+          "lora",
+          "imatrix",
+          "small",
+          "other"
+        ]
+      },
+      "DeletionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "file_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxItems": 20000
+          },
+          "quant": {
+            "$ref": "#/components/schemas/QuantLabel"
+          },
+          "block": {
+            "type": "boolean",
+            "description": "Also stop these files from being downloaded again. Default false."
+          }
+        },
+        "description": "Give file_ids or quant, not both. Deleting a quant also deselects it."
+      },
+      "DeletionResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "deleted_files",
+          "freed_bytes"
+        ],
+        "properties": {
+          "deleted_files": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "freed_bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "DownloadFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "size",
+          "bytes_done",
+          "verified"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes_done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DownloadGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "model_id",
+          "repo_id",
+          "priority",
+          "size",
+          "bytes_done",
+          "bytes_per_second",
+          "units"
+        ],
+        "properties": {
+          "model_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes_done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes_per_second": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadUnit"
+            }
+          }
+        }
+      },
+      "DownloadList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadGroup"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "description": "Items matching the filters, over all pages.",
+            "minimum": 0
+          }
+        }
+      },
+      "DownloadUnit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label",
+          "status",
+          "reason",
+          "size",
+          "bytes_done",
+          "bytes_per_second",
+          "next_attempt_at",
+          "files"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "label": {
+            "type": "string",
+            "description": "For example Q4_K_M."
+          },
+          "status": {
+            "$ref": "#/components/schemas/UnitStatus"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes_done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bytes_per_second": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "next_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "UTC time, ISO 8601.",
+            "format": "date-time"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadFile"
+            }
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "message",
+              "details"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Stable, for programs."
+              },
+              "message": {
+                "type": "string",
+                "description": "For people."
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "location",
+                    "message"
+                  ],
+                  "properties": {
+                    "location": {
+                      "type": "string",
+                      "description": "Where in the request, for example body.priority."
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "File": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "path",
+          "category",
+          "category_overridden",
+          "quant",
+          "size",
+          "hash_algo",
+          "hash",
+          "upstream",
+          "selected",
+          "blocked",
+          "status",
+          "reason",
+          "local_bytes",
+          "local_hash"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "path": {
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/Category"
+          },
+          "category_overridden": {
+            "type": "boolean"
+          },
+          "quant": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": "integer",
+            "description": "Upstream.",
+            "minimum": 0
+          },
+          "hash_algo": {
+            "type": "string",
+            "enum": [
+              "sha256",
+              "git-sha1"
+            ]
+          },
+          "hash": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "boolean"
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FileStatus"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "local_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "local_hash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "FileList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/File"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "description": "Items matching the filters, over all pages.",
+            "minimum": 0
+          }
+        }
+      },
+      "FilePatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "weights",
+              "mmproj",
+              "draft",
+              "lora",
+              "imatrix",
+              "small",
+              "other",
+              null
+            ],
+            "description": "null goes back to automatic."
+          }
+        }
+      },
+      "FileStatus": {
+        "type": "string",
+        "enum": [
+          "not_selected",
+          "blocked",
+          "not_downloaded",
+          "update_available",
+          "queued",
+          "downloading",
+          "waiting_space",
+          "paused",
+          "failed",
+          "up_to_date",
+          "missing_local",
+          "conflict",
+          "removed_upstream"
+        ]
+      },
+      "Folder": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "parent",
+          "writable",
+          "folders"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Below the mounted share. Empty for its root."
+          },
+          "parent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "writable": {
+            "type": "boolean"
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "path"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Job": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "message",
+          "done",
+          "total",
+          "created_at",
+          "finished_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "$ref": "#/components/schemas/JobKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "done": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "description": "0 while unknown.",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string",
+            "description": "UTC time, ISO 8601.",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "UTC time, ISO 8601.",
+            "format": "date-time"
+          }
+        }
+      },
+      "JobKind": {
+        "type": "string",
+        "enum": [
+          "preview",
+          "sync",
+          "rescan"
+        ]
+      },
+      "JobStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "failed"
+        ]
+      },
+      "Level": {
+        "type": "string",
+        "enum": [
+          "info",
+          "warning",
+          "error"
+        ]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        }
+      },
+      "Model": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "provider",
+          "repo_id",
+          "url",
+          "kind",
+          "priority",
+          "status",
+          "reason",
+          "upstream_state",
+          "quants",
+          "base_models",
+          "local_bytes",
+          "selected_bytes",
+          "added_at",
+          "last_checked_at",
+          "last_changed_at",
+          "next_check_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "provider": {
+            "type": "string"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ModelKind"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ModelStatus"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "upstream_state": {
+            "$ref": "#/components/schemas/UpstreamState"
+          },
+          "quants": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Quants on disk or selected."
+          },
+          "base_models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "local_bytes": {
+            "type": "integer",
+            "description": "On disk.",
+            "minimum": 0
+          },
+          "selected_bytes": {
+            "type": "integer",
+            "description": "Size upstream of everything selected.",
+            "minimum": 0
+          },
+          "added_at": {
+            "type": "string",
+            "description": "UTC time, ISO 8601.",
+            "format": "date-time"
+          },
+          "last_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "UTC time, ISO 8601.",
+            "format": "date-time"
+          },
+          "last_changed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "UTC time, ISO 8601.",
+            "format": "date-time"
+          },
+          "next_check_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "UTC time, ISO 8601.",
+            "format": "date-time"
+          }
+        }
+      },
+      "ModelDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "model",
+          "commit",
+          "wanted_quants",
+          "quants",
+          "blocks"
+        ],
+        "properties": {
+          "model": {
+            "$ref": "#/components/schemas/Model"
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "wanted_quants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantSlot"
+            }
+          },
+          "quants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantSummary"
+            }
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockRule"
+            }
+          }
+        }
+      },
+      "ModelDownloadAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "pause",
+              "resume",
+              "retry",
+              "cancel",
+              "move_to_top"
+            ]
+          }
+        }
+      },
+      "ModelKind": {
+        "type": "string",
+        "enum": [
+          "gguf",
+          "safetensors",
+          "lora",
+          "other"
+        ]
+      },
+      "ModelList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "total": {
+            "type": "integer",
+            "description": "Items matching the filters, over all pages.",
+            "minimum": 0
+          }
+        }
+      },
+      "ModelPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "priority"
+        ],
+        "properties": {
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          }
+        }
+      },
+      "ModelStatus": {
+        "type": "string",
+        "enum": [
+          "not_checked",
+          "needs_selection",
+          "incomplete",
+          "queued",
+          "downloading",
+          "waiting_space",
+          "paused",
+          "failed",
+          "up_to_date",
+          "missing_local",
+          "conflict",
+          "gated",
+          "removed_upstream",
+          "replaced_upstream"
+        ]
+      },
+      "Preview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "job",
+          "items",
+          "selected_bytes",
+          "storage"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewItem"
+            }
+          },
+          "selected_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "storage": {
+            "$ref": "#/components/schemas/Storage"
+          }
+        }
+      },
+      "PreviewFile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "size",
+          "category",
+          "quant",
+          "selected"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "category": {
+            "$ref": "#/components/schemas/Category"
+          },
+          "quant": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "selected": {
+            "type": "boolean",
+            "description": "Selected by your defaults."
+          }
+        }
+      },
+      "PreviewItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ref",
+          "repo_id",
+          "kind",
+          "already_added",
+          "gated",
+          "base_models",
+          "problem",
+          "selected_bytes",
+          "quants",
+          "files"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "As entered."
+          },
+          "repo_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "already_added": {
+            "type": "boolean"
+          },
+          "gated": {
+            "type": "boolean"
+          },
+          "base_models": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selected_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "quants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "quant",
+                "size",
+                "selected"
+              ],
+              "properties": {
+                "quant": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "selected": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreviewFile"
+            }
+          }
+        }
+      },
+      "PreviewRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "refs"
+        ],
+        "properties": {
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "owner/repo or a URL.",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        }
+      },
+      "Priority": {
+        "type": "string",
+        "enum": [
+          "high",
+          "normal",
+          "low"
+        ],
+        "description": "high models use their own, more frequent schedule."
+      },
+      "QuantLabel": {
+        "type": "string",
+        "description": "Quant label, for example UD-Q4_K_M. Case does not matter.",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_.-]+$"
+      },
+      "QuantSlot": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/QuantLabel"
+        },
+        "minItems": 1,
+        "maxItems": 20,
+        "description": "Alternatives in order. The first one the repo has is used."
+      },
+      "QuantSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "quant",
+          "size",
+          "local_bytes",
+          "files",
+          "selected",
+          "upstream"
+        ],
+        "properties": {
+          "quant": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "local_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "selected": {
+            "type": "boolean"
+          },
+          "upstream": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Reason": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "text"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable, for programs."
+          },
+          "text": {
+            "type": "string",
+            "description": "What is wrong and what to do about it."
+          }
+        },
+        "description": "Why something is not up to date."
+      },
+      "ResolveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file_ids",
+          "action"
+        ],
+        "properties": {
+          "file_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 1,
+            "maxItems": 20000
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "download",
+              "keep_local"
+            ],
+            "description": "download: fetch a missing file again, or overwrite a conflicting one. keep_local: leave a conflicting file alone and stop tracking changes to it."
+          }
+        }
+      },
+      "Schedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "every",
+          "weekday",
+          "time"
+        ],
+        "properties": {
+          "every": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week"
+            ]
+          },
+          "weekday": {
+            "type": "integer",
+            "description": "0 is Monday. Ignored when every is day.",
+            "minimum": 0,
+            "maximum": 6
+          },
+          "time": {
+            "type": "string",
+            "description": "Local time, 24 h.",
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+          }
+        }
+      },
+      "SelectionPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "add_quants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantLabel"
+            },
+            "maxItems": 100
+          },
+          "remove_quants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantLabel"
+            },
+            "maxItems": 100
+          },
+          "select_files": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxItems": 20000
+          },
+          "deselect_files": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxItems": 20000
+          }
+        },
+        "description": "Takes effect at once. Deselecting does not delete anything."
+      },
+      "Settings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "folder",
+          "default_quants",
+          "mmproj_preference",
+          "draft_preference",
+          "include_loras",
+          "schedule_high",
+          "schedule_normal",
+          "parallel_downloads",
+          "quota_bytes",
+          "reserve_bytes",
+          "setup_complete",
+          "token",
+          "timezone"
+        ],
+        "properties": {
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path below the mounted share, for example llm/mirror. Empty for its root.",
+            "maxLength": 1024
+          },
+          "default_quants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantSlot"
+            },
+            "maxItems": 20,
+            "description": "One entry per quant to keep."
+          },
+          "mmproj_preference": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantLabel"
+            },
+            "maxItems": 20
+          },
+          "draft_preference": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantLabel"
+            },
+            "maxItems": 20
+          },
+          "include_loras": {
+            "type": "boolean",
+            "description": "Select LoRA adapters found inside model repos."
+          },
+          "schedule_high": {
+            "$ref": "#/components/schemas/Schedule"
+          },
+          "schedule_normal": {
+            "$ref": "#/components/schemas/Schedule"
+          },
+          "parallel_downloads": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "quota_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "null: no limit.",
+            "minimum": 0
+          },
+          "reserve_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "setup_complete": {
+            "type": "boolean"
+          },
+          "token": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "set",
+              "source"
+            ],
+            "properties": {
+              "set": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "environment",
+                  "settings",
+                  null
+                ]
+              }
+            },
+            "description": "Never contains the token itself."
+          },
+          "timezone": {
+            "type": "string"
+          }
+        }
+      },
+      "SettingsPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path below the mounted share, for example llm/mirror. Empty for its root.",
+            "maxLength": 1024
+          },
+          "default_quants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantSlot"
+            },
+            "maxItems": 20,
+            "description": "One entry per quant to keep."
+          },
+          "mmproj_preference": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantLabel"
+            },
+            "maxItems": 20
+          },
+          "draft_preference": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuantLabel"
+            },
+            "maxItems": 20
+          },
+          "include_loras": {
+            "type": "boolean",
+            "description": "Select LoRA adapters found inside model repos."
+          },
+          "schedule_high": {
+            "$ref": "#/components/schemas/Schedule"
+          },
+          "schedule_normal": {
+            "$ref": "#/components/schemas/Schedule"
+          },
+          "parallel_downloads": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "quota_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "null: no limit.",
+            "minimum": 0
+          },
+          "reserve_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "setup_complete": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Ends first-run setup. Needs a folder."
+          },
+          "hf_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Write-only. null removes it.",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "setup_complete",
+          "login_required",
+          "logged_in",
+          "banners",
+          "storage",
+          "downloads"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "setup_complete": {
+            "type": "boolean"
+          },
+          "login_required": {
+            "type": "boolean"
+          },
+          "logged_in": {
+            "type": "boolean"
+          },
+          "banners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Banner"
+            }
+          },
+          "storage": {
+            "$ref": "#/components/schemas/Storage"
+          },
+          "downloads": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "active",
+              "queued",
+              "held",
+              "failed",
+              "bytes_per_second"
+            ],
+            "properties": {
+              "active": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "queued": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "held": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "bytes_per_second": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "Storage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "root",
+          "ready",
+          "problem",
+          "used_bytes",
+          "reserved_bytes",
+          "quota_bytes",
+          "disk_free_bytes",
+          "disk_total_bytes",
+          "reserve_bytes"
+        ],
+        "properties": {
+          "root": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The chosen folder, as the container sees it."
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used_bytes": {
+            "type": "integer",
+            "description": "Mirrored files and partial downloads.",
+            "minimum": 0
+          },
+          "reserved_bytes": {
+            "type": "integer",
+            "description": "Claimed by running downloads, not yet written.",
+            "minimum": 0
+          },
+          "quota_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "null: no limit.",
+            "minimum": 0
+          },
+          "disk_free_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "disk_total_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "reserve_bytes": {
+            "type": "integer",
+            "description": "Free space that downloads never use.",
+            "minimum": 0
+          }
+        }
+      },
+      "SyncRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [],
+        "properties": {
+          "model_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "minItems": 1,
+            "maxItems": 10000,
+            "description": "Leave out for all models."
+          }
+        }
+      },
+      "UnitAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "pause",
+              "resume",
+              "retry",
+              "cancel"
+            ]
+          }
+        }
+      },
+      "UnitStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "waiting_space",
+          "downloading",
+          "swapping",
+          "paused",
+          "failed",
+          "done",
+          "cancelled"
+        ],
+        "x-transitions": {
+          "queued": [
+            "cancelled",
+            "downloading",
+            "paused",
+            "waiting_space"
+          ],
+          "waiting_space": [
+            "cancelled",
+            "downloading",
+            "paused",
+            "queued"
+          ],
+          "downloading": [
+            "cancelled",
+            "failed",
+            "paused",
+            "queued",
+            "swapping"
+          ],
+          "swapping": [
+            "done",
+            "failed"
+          ],
+          "paused": [
+            "cancelled",
+            "queued"
+          ],
+          "failed": [
+            "cancelled",
+            "queued"
+          ],
+          "done": [],
+          "cancelled": []
+        }
+      },
+      "UntrackedFolder": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provider",
+          "repo_id",
+          "path",
+          "size",
+          "files"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "repo_id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Below the storage folder."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "UntrackedList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UntrackedFolder"
+            }
+          }
+        }
+      },
+      "UntrackedRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        }
+      },
+      "UpstreamState": {
+        "type": "string",
+        "enum": [
+          "not_checked",
+          "ok",
+          "gated",
+          "removed",
+          "replaced"
+        ]
+      }
+    }
+  }
+}
