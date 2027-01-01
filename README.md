@@ -1,7 +1,10 @@
 # LLLMM (Light LLM Mirror)
 
 LLLMM keeps local copies of the Hugging Face models you choose, in case they change or disappear.
-It runs in Docker on a NAS and checks on a schedule for files that changed.
+It runs in Docker on a NAS, a home server or any other machine that stays on, and checks on a
+schedule for files that changed.
+
+![The Models page, with a list of mirrored models and the status of each](docs/images/models.png)
 
 ## What it does not do
 
@@ -12,26 +15,58 @@ It runs in Docker on a NAS and checks on a schedule for files that changed.
 - It does not mirror datasets or sources other than Hugging Face.
 - It sends no notifications outside the web page.
 
-## Install on Synology (DSM 7.2 or later)
+## Install
 
-1. In File Station, open the `docker` share (Container Manager made it) and create a folder `lllmm`.
-   Inside it, create two folders: `config` and `models`.
-2. In Container Manager, open Project > Create. Name it `lllmm`, set the path to
-   `/volume1/docker/lllmm`, and choose to create a `docker-compose.yml`.
-3. Paste the contents of [docker-compose.yml](docker-compose.yml) and set `TZ`. If your `docker`
-   share is not on `volume1`, or the models go somewhere else, change the two paths. Finish the
-   wizard to start it.
-4. Open `http://NAS:8484`, with the name or IP address of your NAS.
-5. On first run, check the folder, your default quants, and the quota, then press "Finish setup".
+You need [Docker](https://docs.docker.com/engine/install/) with Compose, and enough disk space for the
+models you want to keep.
+
+1. Create a folder for LLLMM, with a `config` and a `models` folder inside. Do this as your normal
+   user, not as root, because LLLMM runs as the owner of the `models` folder:
+
+   ```sh
+   mkdir -p lllmm/config lllmm/models
+   cd lllmm
+   ```
+
+   If you only have root, also run `chown 1000:1000 models`.
+
+2. Download [docker-compose.yml](docker-compose.yml) into it:
+
+   ```sh
+   curl -fLO https://raw.githubusercontent.com/samteezy/lllmm/main/docker-compose.yml
+   ```
+
+3. Edit the file and set `TZ` to your time zone. To keep the models somewhere else, such as a larger
+   disk, change `./models` to the full path of that folder. Create that folder first, and make sure
+   your user owns it.
+4. There is no password by default. If people you do not trust can reach this machine, and always if
+   it has a public address, set `LLLMM_PASSWORD` in the file. Do not rely on a firewall such as `ufw`:
+   ports that Docker publishes can bypass it.
+5. Start it. If Docker needs root on your system, put `sudo` in front of every `docker` command in
+   this README:
+
+   ```sh
+   docker compose up -d
+   ```
+
+6. Open `http://SERVER:8484`, with the name or IP address of the machine that runs Docker. On that
+   machine itself, use `http://localhost:8484`.
+7. On first run, check the folder, your default quants, and the quota, then press "Finish setup".
    Nothing downloads before this.
+
+If you use a graphical tool, such as Portainer or the container app of your NAS, create the two folders,
+paste the compose file as a new stack or project, set `TZ`, and replace `./config` and `./models` with
+full paths.
+
+![The setup page, with the models folder, the quants to keep and the storage quota](docs/images/setup.png)
 
 Then paste one or more repo names (`owner/repo`) or URLs, check the preview, and press Download.
 
 ## How model updates work
 
 Models with high priority are checked daily. All others are checked weekly, on Sunday at 03:00.
-You can change both schedules, or press "Sync now". A check missed while the NAS was off runs at
-the next start, and models that could not be checked are tried again soon. Only files that changed
+You can change both schedules, or press "Sync now". A check missed while the server was off runs
+at the next start, and models that could not be checked are tried again soon. Only files that changed
 are downloaded. The old file is replaced only after the new one is complete and its hash is correct.
 
 ## Engram files
@@ -72,6 +107,13 @@ remove a model and its files, files you changed or put there yourself stay.
 - Priorities: High (checked daily), Normal and Low. "Move to top" reorders within a priority.
 - Parallel downloads: 1 to 8, default 2. They work on one model first, then start the next.
 
+## Settings
+
+Everything you chose at setup can be changed later in Settings, along with the schedules, the speed
+limit and the Hugging Face token.
+
+![Part of the Settings page, with the schedules, the speed limit and the quota](docs/images/settings.png)
+
 ## Download speed limit
 
 There is no limit unless you set one, in Settings under "Downloads and space":
@@ -90,16 +132,16 @@ Images from other websites are loaded only when you select "Load external images
 
 ## Where the files are
 
-Files keep their names and folders:
+Files keep their names and folders, inside the models folder of your compose file:
 
 ```
-/volume1/docker/lllmm/models/huggingface/<owner>/<repo>/<path in the repo>
+models/huggingface/<owner>/<repo>/<path in the repo>
 ```
 
 If you chose a subfolder, it comes before `huggingface`.
 
-To get one back, copy it with File Station or over your network share. Copy it; do not move or edit
-it in place, or LLLMM reports it as missing or as a conflict.
+To use one elsewhere, copy it. Do not move or edit it in place, or LLLMM reports it as missing or as
+a conflict.
 
 ## Serve files to other machines
 
@@ -111,7 +153,7 @@ share. This is off by default. To turn it on, go to Settings > "Serve files to o
 2. Enter the IP addresses or subnets that may download, and tick "Serve files to these addresses".
 
 Files are served on their own port, 8485. If you installed LLLMM before version 0.2.0, add this line
-under `ports` in the compose file and build the project again:
+under `ports` in the compose file and run `docker compose up -d` again:
 
 ```yaml
       - "8485:8485"
@@ -120,7 +162,7 @@ under `ports` in the compose file and build the project again:
 Then, on the other machine:
 
 ```sh
-export HF_ENDPOINT=http://NAS:8485
+export HF_ENDPOINT=http://SERVER:8485
 export HF_TOKEN=key-of-this-machine
 hf download owner/repo
 ```
@@ -145,16 +187,18 @@ such as `172.17.0.1`. The list cannot tell machines apart then. The settings pag
 it sees for you, and the last one it refused. If that is the gateway, do one of these:
 
 - Use the host's network: in the compose file, replace the `ports` section with `network_mode: host`.
-  If port 8484 or 8485 is taken on the NAS, choose others with `LLLMM_PORT` and `LLLMM_SHARE_PORT`.
-- Allow the gateway's address, and limit port 8485 to certain machines in the firewall of the NAS
-  (DSM: Control Panel > Security > Firewall). Do not do only the first half: that allows everyone.
+  If port 8484 or 8485 is taken on the server, choose others with `LLLMM_PORT` and `LLLMM_SHARE_PORT`.
+- Allow the gateway's address, and limit port 8485 to certain machines in the firewall of the server.
+  Do not do only the first half: that allows everyone. Ports that Docker publishes can bypass firewall
+  tools such as `ufw`, so check from another machine that the rule works. If it does not, see
+  [Docker's firewall guide](https://docs.docker.com/engine/network/packet-filtering-firewalls/).
 
 ### HTTPS
 
-Over plain HTTP the keys are not encrypted, so anyone who can listen in on your network can read them. Use
-this only on a network you trust, or put a reverse proxy with HTTPS in front of port 8485 (DSM: Control
-Panel > Login Portal > Advanced > Reverse Proxy), and use its `https://` address as `HF_ENDPOINT`.
-LLLMM then sees only the proxy's address, so allow that one and limit who can reach the proxy.
+Over plain HTTP the keys are not encrypted, so anyone who can listen in on your network can read
+them. Use this only on a network you trust, or put a reverse proxy with HTTPS in front of port 8485,
+and use its `https://` address as `HF_ENDPOINT`. LLLMM then sees only the proxy's address, so allow
+that one and limit who can reach the proxy.
 
 ## Password and token
 
@@ -165,7 +209,7 @@ Both are optional.
 - A Hugging Face token is needed only for gated or private repos. Set it in Settings, or with
   `HF_TOKEN`, which wins. It is never shown again, and is sent only to huggingface.co.
 
-To change a variable, edit the compose file in the project and build the project again.
+To change a variable, edit the compose file and run `docker compose up -d` again.
 
 ## Behind a reverse proxy
 
@@ -180,7 +224,7 @@ Everything the web page does goes through `/api/v1`, described in
 when they have a body. This starts a check of all models:
 
 ```sh
-curl -X POST http://NAS:8484/api/v1/syncs \
+curl -X POST http://SERVER:8484/api/v1/syncs \
   -H "Authorization: Bearer $LLLMM_PASSWORD" \
   -H "Content-Type: application/json" \
   -d '{}'
@@ -190,20 +234,22 @@ Leave out the `Authorization` line if you have no password.
 
 ## Upgrade and back up
 
-Back up `/volume1/docker/lllmm/config`. Stop the project first, so that the database is not in use.
-It can hold your Hugging Face token, so keep the backup private.
+Back up the `config` folder. Run `docker compose stop` first, so that the database is not in use, and
+`docker compose up -d` after. It can hold your Hugging Face token, so keep the backup private.
 
-To upgrade LLLMM, back up, then run over SSH:
+To upgrade LLLMM, back up, then run in the folder of the compose file:
 
 ```sh
-cd /volume1/docker/lllmm
-sudo docker compose pull
-sudo docker compose up -d
+docker compose pull
+docker compose up -d
 ```
+
+In a graphical tool, stop the stack or project to back up. To upgrade, pull the new image and deploy
+it again.
 
 ## Logs
 
-The container log (Container Manager > Container > lllmm > Log, or `docker logs lllmm`) shows:
+The container log (`docker logs lllmm`) shows:
 
 - the version, folders and user at startup, and why syncs and downloads are on hold, if they are
 - every entry of the Activity page
@@ -219,18 +265,18 @@ and the IP addresses of clients are, so look through a log before you post it.
 LLLMM runs as the user who owns the models folder, so normally there is nothing to set. If root owns
 the folder, it runs as user ID 1000, group ID 1000. That is usually the case when you mount a whole
 shared folder, or when Docker created the folder. `PUID` and `PGID` in the compose file choose
-another user. To find your IDs, turn on SSH in Control Panel > Terminal & SNMP and run `id`: from
-`uid=1026(you) gid=100(users)`, `PUID` is `1026` and `PGID` is `100`.
+another user. To find your IDs, run `id` on the server: from `uid=1000(you) gid=1000(you)`, `PUID` is
+`1000` and `PGID` is `1000`.
 
-If there is a problem, the log (Container Manager > Container > lllmm > Log) shows the user and group
-ID the app runs as, and who owns the folder.
+If there is a problem, the log (`docker logs lllmm`) shows the user and group ID the
+app runs as, and who owns the folder.
 
 - "cannot write to /models": set `PUID` and `PGID` to a user who has read and write access to the
-  folder, and build the project again. Check that the volume line does not end in `:ro`.
+  folder, and run `docker compose up -d` again. Check that the volume line does not end in `:ro`.
 - "Cannot write to /config": do the same for the config folder.
 
 LLLMM never changes the owner or permissions of anything in the model folder. If the app
-now runs as another user and cannot change older files, change their permissions in File Station.
+now runs as another user and cannot change older files, change their permissions yourself.
 
 ## Development
 

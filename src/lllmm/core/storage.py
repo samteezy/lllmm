@@ -1,6 +1,6 @@
 """The model folder: paths, hashing, moving and deleting. The only module that decides what is safe.
 
-Nothing here follows a symbolic link below the root. A link could lead anywhere on the NAS, and
+Nothing here follows a symbolic link below the root. A link could lead anywhere on the host, and
 this code deletes and replaces files.
 """
 
@@ -25,7 +25,8 @@ CHUNK = 1024 * 1024
 MAX_NAME = 255
 MAX_PATH = 4000
 _OURS = ".lllmm"
-_SYNOLOGY = frozenset({"@eaDir", "#recycle", "@tmp"})
+# Index, recycle bin and temporary folders that some NAS systems add by themselves.
+_SYSTEM = frozenset({"@eaDir", "#recycle", "@tmp"})
 _PROVIDER = re.compile(r"[a-z0-9]+")
 _NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 # Control, formatting (includes direction overrides), surrogate and line separator characters.
@@ -80,7 +81,7 @@ def _parts_of(path: str) -> list[str]:
             raise InvalidInput("The path is outside the model's folder.")
         if len(part.encode()) > MAX_NAME:
             raise InvalidInput("A file name is too long. Names can be up to 255 bytes.")
-        if part in _SYNOLOGY or part.startswith(_OURS):
+        if part in _SYSTEM or part.startswith(_OURS):
             raise InvalidInput(f"The name {part} is reserved and cannot be mirrored.")
     return parts
 
@@ -243,7 +244,7 @@ class FileStorage:
         while waiting:
             folder, prefix = waiting.pop()
             for entry in self._entries(folder):
-                if entry.name in _SYNOLOGY or entry.name.startswith(_OURS):
+                if entry.name in _SYSTEM or entry.name.startswith(_OURS):
                     continue
                 if entry.is_dir(follow_symlinks=False):
                     waiting.append((Path(entry.path), f"{prefix}{entry.name}/"))
@@ -310,7 +311,7 @@ class FileStorage:
         while folder != stop and folder.is_relative_to(stop):
             try:
                 names = os.listdir(folder)
-                # Synology's index folder alone does not count as content.
+                # A NAS's index folder alone does not count as content.
                 if names == ["@eaDir"]:
                     shutil.rmtree(folder / "@eaDir")
                 elif names:
