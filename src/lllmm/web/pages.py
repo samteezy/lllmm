@@ -10,11 +10,12 @@ from werkzeug.wrappers import Response
 
 from lllmm import dto
 from lllmm.api import format as words
-from lllmm.api.security import Auth
+from lllmm.api.security import Auth, allow_external_images
 from lllmm.api.status import build_status
 from lllmm.api.validator import Contract
 from lllmm.container import Container
 from lllmm.domain import NotFound
+from lllmm.web import viewer
 
 PAGE_SIZES = (25, 50, 100)
 COMMON_QUANTS = (
@@ -181,6 +182,24 @@ class Pages:
             filtered=any(query.get(k) is not None for k in ("q", "category", "status", "selected")),
         )
 
+    def view(self, model_id: int, file_id: int) -> str:
+        """One downloaded text file, to read."""
+        file = self.app.files.read(model_id, file_id, viewer.MAX_BYTES)
+        if not viewer.viewable(file.path):
+            raise NotFound("This kind of file cannot be viewed here.")
+        external = request.args.get("external") == "1"
+        if external:
+            allow_external_images()
+        return render_template(
+            "view.html",
+            view=viewer.render(file.path, file.data, external=external),
+            file=file,
+            model_id=model_id,
+            file_id=file_id,
+            external=external,
+            limit=viewer.MAX_BYTES,
+        )
+
     def downloads(self) -> str | Response:
         if (other := self.needs_setup()) is not None:
             return other
@@ -236,6 +255,7 @@ def register(app: Flask, container: Container, contract: Contract, auth: Auth) -
         ("/models", views.models),
         ("/previews/<int:preview_id>/fragment", views.preview),
         ("/models/<int:model_id>", views.model),
+        ("/models/<int:model_id>/files/<int:file_id>", views.view),
         ("/downloads", views.downloads),
         ("/activity", views.activity),
         ("/settings", views.settings),
@@ -246,6 +266,7 @@ def register(app: Flask, container: Container, contract: Contract, auth: Auth) -
     app.jinja_env.trim_blocks = True
     app.jinja_env.lstrip_blocks = True
     app.add_template_filter(words.size, "size")
+    app.add_template_test(viewer.viewable, "viewable")
     shared: dict[str, Any] = {
         "with_args": _with_args,
         "MODEL_STATUS": words.MODEL_STATUS,

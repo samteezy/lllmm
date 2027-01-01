@@ -124,6 +124,15 @@ class LocalFile:
     mtime_ns: int
 
 
+@dataclass(frozen=True, slots=True)
+class FileContent:
+    repo_id: str
+    path: str
+    size: int
+    """Of the whole file, which can be more than data holds."""
+    data: bytes
+
+
 class Storage(Protocol):
     """The only code that touches the model folder."""
 
@@ -150,6 +159,10 @@ class Storage(Protocol):
     def discard_parts(self, unit_id: int) -> None: ...
 
     def stat(self, provider: str, repo_id: str, path: str) -> LocalFile | None: ...
+
+    def read(self, provider: str, repo_id: str, path: str, limit: int) -> bytes | None:
+        """The start of a file, at most limit bytes. None if there is no such file."""
+        ...
 
     def hash_file(self, path: Path, algo: HashAlgo, cancelled: Cancelled | None = None) -> FileHash:
         """Reads the whole file in chunks. Raises InterruptedError when cancelled."""
@@ -340,6 +353,10 @@ class FilesService(Protocol):
         page: int,
         page_size: int,
     ) -> dto.FileList: ...
+
+    def read(self, model_id: int, file_id: int, limit: int) -> FileContent:
+        """The start of a downloaded file. Raises NotFound if it is not on disk."""
+        ...
 
     def update_selection(self, model_id: int, patch: dto.SelectionPatch) -> None: ...
 

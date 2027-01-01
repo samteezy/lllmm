@@ -72,6 +72,11 @@ remove a model and its files, files you changed or put there yourself stay.
 - Priorities: High (checked daily), Normal and Low. "Move to top" reorders within a priority.
 - Parallel downloads: 1 to 8, default 2. They work on one model first, then start the next.
 
+## Reading model cards
+
+On a model's page, "View" next to a downloaded `.md`, `.txt` or `.json` file opens it in a new tab.
+Images from other websites are loaded only when you select "Load external images" there.
+
 ## Where the files are
 
 Files keep their names and folders:

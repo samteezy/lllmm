@@ -27,15 +27,25 @@ FREE_TRIES = 3
 MAX_DELAY = 300.0
 MAX_CLIENTS = 1000
 
-HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+
+def _policy(images: str) -> str:
+    return (
+        f"default-src 'none'; script-src 'self'; style-src 'self'; img-src {images}; connect-src 'self'; "
         "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
-    ),
+    )
+
+
+HEADERS = {
+    "Content-Security-Policy": _policy("'self'"),
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "same-origin",
 }
+
+
+def allow_external_images() -> None:
+    """For the answer to this request only, because the user asked for them."""
+    g.external_images = True
 
 
 def host_allowed(header: str, extra: Sequence[str]) -> bool:
@@ -205,6 +215,8 @@ def protect(
 
     def headers(response: Response) -> Response:
         response.headers.update(HEADERS)
+        if g.get("external_images"):
+            response.headers["Content-Security-Policy"] = _policy("'self' https: http:")
         if request.endpoint != "static":
             response.headers["Cache-Control"] = "no-store"
         return response
