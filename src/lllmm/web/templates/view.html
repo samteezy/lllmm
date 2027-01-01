@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ file.path }} · {{ file.repo_id }} · LLLMM</title>
+  <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+  {% if view.external and not external %}
+    <div class="banner banner-action" role="status">
+      <span><strong>Warning:</strong> Images from other websites are not loaded. Loading them shows those websites your IP address.</span>
+      <a class="button" href="{{ url_for('pages.view', model_id=model_id, file_id=file_id, external=1) }}">Load external images</a>
+    </div>
+  {% endif %}
+  {% if file.size > limit %}
+    <div class="banner"><strong>Note:</strong> This file is {{ file.size|size }}. Only the first {{ limit|size }} is shown.</div>
+  {% endif %}
+  <main class="view">
+    <p class="crumb"><a href="{{ url_for('pages.model', model_id=model_id) }}">{{ file.repo_id }}</a> / {{ file.path }}</p>
+    {% if view.front_matter %}
+      <details><summary>Metadata</summary><pre>{{ view.front_matter }}</pre></details>
+    {% endif %}
+    {% if view.html is not none %}
+      <article class="markdown">{{ view.html }}</article>
+    {% else %}
+      <pre>{{ view.text }}</pre>
+    {% endif %}
+  </main>
+</body>
+</html>
