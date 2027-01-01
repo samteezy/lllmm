@@ -30,6 +30,7 @@ GOOD = FileFacts(True, False, True, "new", LocalState.PRESENT, "new")
         (replace(GOOD, upstream=False, local_hash="old"), F.REMOVED_UPSTREAM),
         (replace(GOOD, unit_status=UnitStatus.WAITING_SPACE), F.WAITING_SPACE),
         (replace(GOOD, unit_status=UnitStatus.SWAPPING), F.DOWNLOADING),
+        (replace(GOOD, unit_status=UnitStatus.FAILED, local_state=LocalState.CONFLICT), F.CONFLICT),
     ],
 )
 def test_file_status(facts: FileFacts, expected: F) -> None:

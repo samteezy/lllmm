@@ -83,7 +83,9 @@ class FileFacts:
 
 
 def file_status(f: FileFacts) -> tuple[FileStatus, Reason | None]:
-    if f.unit_status is not None:
+    # A download that failed on a changed local file needs the user's choice, not a retry.
+    stuck = f.unit_status is UnitStatus.FAILED and f.local_state is LocalState.CONFLICT
+    if f.unit_status is not None and not stuck:
         return _UNIT_TO_FILE[f.unit_status], f.unit_reason
     if f.local_state is LocalState.CONFLICT:
         return FileStatus.CONFLICT, Reason(
