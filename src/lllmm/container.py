@@ -7,9 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from lllmm.config import Config
-from lllmm.core.gate import ProviderGate
+from lllmm.core.gate import RESCAN_NEEDED, ProviderGate
 from lllmm.core.jobs import JobRunner
 from lllmm.core.queue import UnitQueue
+from lllmm.core.scheduler import Scheduler
 from lllmm.core.space import SpaceLedger
 from lllmm.core.storage import FileStorage
 from lllmm.core.sync import ModelSyncer
@@ -52,12 +53,19 @@ class Container:
     activity: Activity
     runner: JobRunner
     gate: ProviderGate
+    syncer: ModelSyncer
+    scheduler: Scheduler
 
     def start(self) -> None:
         self.runner.start()
         self.queue.start()
+        # After the queue, which first finishes any swap that a crash interrupted.
+        self.syncer.start()
+        self.scheduler.start()
 
     def stop(self) -> None:
+        self.scheduler.stop()
+        self.syncer.stop()
         self.queue.stop()
         self.runner.stop()
         self.db.close()
@@ -80,13 +88,19 @@ def build(config: Config, providers: Mapping[str, Provider] | None = None) -> Co
     gate = ProviderGate()
     runner = JobRunner(db)
     space = SpaceLedger(db, storage, settings)
-    queue = UnitQueue(db)
-    syncer = ModelSyncer(db, providers, settings, queue)
-    models = Models(db, providers, settings, storage, space, runner, syncer)
+    queue = UnitQueue(db, storage, space, providers, gate, settings)
+    syncer = ModelSyncer(db, providers, settings, queue, storage, gate)
+    scheduler = Scheduler(db, storage, settings, runner, syncer)
+    models = Models(db, providers, settings, storage, space, runner, syncer, queue, gate, scheduler)
 
     def changed(names: set[str]) -> None:
-        if "folder" in names:
+        if "folder" in names and db.get_setting(RESCAN_NEEDED):
+            syncer.folder_changed()
             models.start_rescan()
+        if "hf_token" in names:
+            gated = [r["id"] for r in db.all("SELECT id FROM models WHERE upstream_state = 'gated'")]
+            if gated:
+                models.start_sync(gated)
         queue.poke()
 
     settings.on_change.append(changed)
@@ -98,11 +112,13 @@ def build(config: Config, providers: Mapping[str, Provider] | None = None) -> Co
         queue=queue,
         jobs=runner,
         settings=settings,
-        folders=Folders(db, config, storage, settings),
+        folders=Folders(db, config, storage, settings, providers, runner, syncer),
         models=models,
-        files=Files(db, storage, queue, syncer),
+        files=Files(db, storage, queue, syncer, settings),
         downloads=Downloads(db, queue),
         activity=ActivityLog(db),
         runner=runner,
         gate=gate,
+        syncer=syncer,
+        scheduler=scheduler,
     )

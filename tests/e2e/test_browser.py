@@ -12,6 +12,7 @@ import re
 import threading
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
+from typing import Any
 from wsgiref.types import StartResponse, WSGIApplication, WSGIEnvironment
 
 import pytest
@@ -360,24 +361,64 @@ def test_block(page: Page, serve: Serve, seeded: Container) -> None:
     expect(page.locator("#blocks li")).to_have_text(re.compile("btn_github.png"))
 
 
-def test_missing_conflicting_and_replaced(page: Page, serve: Serve, seeded: Container) -> None:
+def models_with(app: Container, status: str) -> list[int]:
+    return [r["id"] for r in app.db.all("SELECT id FROM models WHERE status = ? ORDER BY id", (status,))]
+
+
+def questioned(app: Container, number: int, state: str) -> Any:
+    return app.db.one(
+        "SELECT f.id, f.path, m.repo_id FROM files f JOIN models m ON m.id = f.model_id "
+        "WHERE m.id = ? AND f.local_state = ?", (number, state)
+    )
+
+
+def test_missing_files(page: Page, serve: Serve, seeded: Container) -> None:
     url = serve(seeded)
-    page.goto(f"{url}/models/{model_id(seeded, 'status = ' + repr('missing_local'))}")
-    with page.expect_request("**/resolutions") as sent:
-        page.locator(".attention").get_by_role("button", name="Download again").click()
-    assert json.loads(sent.value.post_data or "")["action"] == "download"
+    again, block = models_with(seeded, "missing_local")[:2]
+    file = questioned(seeded, again, "missing")
+    page.goto(f"{url}/models/{again}")
+    page.locator(".attention").get_by_role("button", name="Download again").click()
+    expect(page.locator(".attention")).to_have_count(0)
+    eventually(lambda: seeded.db.scalar(
+        "SELECT count(*) FROM unit_files f JOIN units u ON u.id = f.unit_id WHERE u.model_id = ? "
+        "AND f.path = ? AND u.status = 'queued'", (again, file["path"])) == 1)
+
+    file = questioned(seeded, block, "missing")
+    page.goto(f"{url}/models/{block}")
     page.locator(".attention").get_by_role("button", name="Block").click()
     toast(page, "Added to the block list.")
+    expect(page.locator("#blocks li")).to_contain_text(file["path"])
+    expect(page.locator(".attention")).to_have_count(0)
 
-    page.goto(f"{url}/models/{model_id(seeded, 'status = ' + repr('conflict'))}")
-    with page.expect_request("**/resolutions") as sent:
-        page.locator(".attention").get_by_role("button", name="Keep mine").click()
-    assert json.loads(sent.value.post_data or "")["action"] == "keep_local"
+
+def test_conflicts(page: Page, serve: Serve, seeded: Container) -> None:
+    url = serve(seeded)
+    keep, overwrite = models_with(seeded, "conflict")[:2]
+    mine: list[Path] = []
+    for number in (keep, overwrite):
+        file = questioned(seeded, number, "conflict")
+        path = seeded.storage.file_path("huggingface", file["repo_id"], file["path"])
+        path.parent.mkdir(parents=True)
+        path.write_text("my own version")
+        mine.append(path)
+
+    page.goto(f"{url}/models/{keep}")
+    page.locator(".attention").get_by_role("button", name="Keep mine").click()
+    expect(page.locator(".attention")).to_have_count(0)
+    assert questioned(seeded, keep, "conflict") is None
+
+    page.goto(f"{url}/models/{overwrite}")
     page.locator(".attention").get_by_role("button", name="Download upstream version").click()
-    with page.expect_request("**/resolutions"):
-        page.get_by_role("dialog").get_by_role("button", name="Overwrite").click()
+    page.get_by_role("dialog").get_by_role("button", name="Overwrite").click()
+    expect(page.locator(".attention")).to_have_count(0)
+    eventually(lambda: seeded.db.scalar(
+        "SELECT count(*) FROM units WHERE model_id = ? AND status = 'queued'", (overwrite,)) >= 1)
+    # Nothing is overwritten before the new version is here and verified.
+    assert [p.read_text() for p in mine] == ["my own version"] * 2
 
-    page.goto(f"{url}/models/{model_id(seeded, 'status = ' + repr('replaced_upstream'))}")
+
+def test_replaced_repo(page: Page, serve: Serve, seeded: Container) -> None:
+    page.goto(f"{serve(seeded)}/models/{models_with(seeded, 'replaced_upstream')[0]}")
     page.get_by_role("button", name="Accept the new repo").click()
     with page.expect_request("**/accept-upstream"):
         page.get_by_role("dialog").get_by_role("button", name="Accept").click()

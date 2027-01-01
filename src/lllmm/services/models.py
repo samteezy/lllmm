@@ -1,29 +1,41 @@
-"""Models: previews, adding, listing, removing. Reading is complete, changing is a thin version."""
+"""Models: previews, adding, listing, removing."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict
 from typing import Any
 
 from lllmm import dto
 from lllmm.core import classify, selection
-from lllmm.core.records import reselect, rules_for, store_listing
+from lllmm.core.gate import ProviderGate
+from lllmm.core.records import create_model, find_model, rules_for
+from lllmm.core.scheduler import Scheduler
+from lllmm.core.sync import ModelSyncer
 from lllmm.db import Database, now
 from lllmm.domain import (
     PRIORITY_RANK,
+    ActivityKind,
     Category,
+    Conflict,
+    FileHash,
+    HashAlgo,
     InvalidInput,
+    InvalidRef,
     JobKind,
     LllmmError,
     ModelKind,
     ModelStatus,
     NotFound,
     Priority,
+    RateLimited,
     RemoteFile,
+    RepoInfo,
     UpstreamState,
 )
-from lllmm.interfaces import JobContext, Jobs, Provider, Space, Storage, Syncer
+from lllmm.interfaces import DownloadQueue, JobContext, Jobs, Provider, Space, Storage
+from lllmm.services.activity import record
 from lllmm.services.settings import Settings
 
 _SORT = {
@@ -61,7 +73,10 @@ class Models:
         storage: Storage,
         space: Space,
         jobs: Jobs,
-        syncer: Syncer,
+        syncer: ModelSyncer,
+        queue: DownloadQueue,
+        gate: ProviderGate,
+        scheduler: Scheduler,
     ) -> None:
         self._db = db
         self._providers = providers
@@ -70,6 +85,9 @@ class Models:
         self._space = space
         self._jobs = jobs
         self._syncer = syncer
+        self._queue = queue
+        self._gate = gate
+        self._scheduler = scheduler
 
     # Reading
 
@@ -108,9 +126,12 @@ class Models:
 
     def detail(self, model_id: int) -> dto.ModelDetail:
         row = self._row(model_id)
+        # One quant can be there twice, as copies or different models. The size shown is what is kept.
         quants = self._db.all(
-            "SELECT quant, sum(size * upstream) AS size, count(*) AS files, max(selected) AS selected, "
-            "max(upstream) AS upstream, coalesce(sum(local_size), 0) AS local_bytes "
+            "SELECT quant, CASE WHEN max(selected) THEN sum(size * upstream * selected) "
+            "ELSE sum(size * upstream) END AS size, count(*) AS files, max(selected) AS selected, "
+            "max(upstream) AS upstream, coalesce(sum(CASE WHEN local_state IN ('present', 'conflict') "
+            "THEN local_size END), 0) AS local_bytes "
             "FROM files WHERE model_id = ? AND category = 'weights' AND quant IS NOT NULL "
             "GROUP BY quant ORDER BY size, quant",
             (model_id,),
@@ -162,20 +183,32 @@ class Models:
             "added_at": r["added_at"],
             "last_checked_at": r["last_checked_at"],
             "last_changed_at": r["last_changed_at"],
-            "next_check_at": None,
+            "next_check_at": self._scheduler.next_run(Priority(r["priority"])),
         }
 
-    # Changing
+    # Previews
 
     def create_preview(self, refs: Sequence[str]) -> dto.Preview:
+        unique = list(dict.fromkeys(ref.strip() for ref in refs))
+
         def work(ctx: JobContext) -> None:
-            items: list[dto.PreviewItem] = []
-            for done, ref in enumerate(refs):
-                ctx.progress(done, len(refs))
-                items.append(self._look_up(ref))
+            items: list[dict[str, Any]] = []
+            seen: set[tuple[str, str]] = set()
+            for done, ref in enumerate(unique):
+                if ctx.cancelled():
+                    raise Conflict("Stopped before it finished.")
+                ctx.progress(done, len(unique))
+                item = self._look_up(ref)
+                if item["repo_id"] is not None:
+                    key = (item["_source"]["provider"], item["repo_id"].casefold())
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                items.append(item)
                 self._db.execute(
                     "UPDATE previews SET items = ? WHERE job_id = ?", (json.dumps(items), ctx.job_id)
                 )
+            ctx.progress(len(unique), len(unique))
 
         with self._db.tx():
             job_id = self._jobs.submit(JobKind.PREVIEW, work)
@@ -184,37 +217,61 @@ class Models:
             )
         return self.get_preview(preview_id)
 
-    def _look_up(self, ref: str) -> dto.PreviewItem:
-        item: dto.PreviewItem = {
+    def _parse(self, ref: str) -> tuple[Provider, str]:
+        """The first source that knows what this text means."""
+        refusal: InvalidRef | None = None
+        for provider in self._providers.values():
+            try:
+                return provider, provider.parse_ref(ref)
+            except InvalidRef as error:
+                refusal = refusal or error
+        raise refusal or InvalidRef("There is no source to look this up in.")
+
+    def _look_up(self, ref: str) -> dict[str, Any]:
+        """One preview line. `_source` is what the source said, kept on the server for adding."""
+        item: dict[str, Any] = {
             "ref": ref, "repo_id": None, "kind": None, "already_added": False, "gated": False,
             "base_models": [], "problem": None, "selected_bytes": 0, "quants": [], "files": [],
         }  # fmt: skip
         try:
-            provider = self._providers["huggingface"]
-            info = provider.get_repo(provider.parse_ref(ref))
-            files = classify.classify(provider.list_files(info.repo_id, info.commit))
+            provider, repo_id = self._parse(ref)
+            wait = self._gate.remaining(provider.name)
+            if wait > 0:
+                raise RateLimited(
+                    f"The source asked to slow down. Try again in {int(wait) + 1} seconds.", retry_after=wait
+                )
+            try:
+                info = provider.get_repo(repo_id)
+                listing = provider.list_files(info.repo_id, info.commit)
+            except RateLimited as error:
+                self._gate.pause(provider.name, error.retry_after)
+                raise
         except LllmmError as error:
             item["problem"] = {"code": error.code, "text": error.message}
             return item
+        files = classify.classify(listing)
         chosen = selection.select(files, rules_for(self._db, self._settings, None))
-        sizes: dict[str, int] = {}
-        picked: set[str] = set()
+        quants: dict[str, list[tuple[int, bool]]] = {}
         for f in files:
             if f.category is Category.WEIGHTS and f.quant:
-                sizes[f.quant] = sizes.get(f.quant, 0) + f.file.size
-                if f.file.path in chosen.selected:
-                    picked.add(f.quant)
+                quants.setdefault(f.quant, []).append((f.file.size, f.file.path in chosen.selected))
         item["repo_id"] = info.repo_id
         item["kind"] = classify.kind(files)
         item["gated"] = info.gated
         item["base_models"] = list(info.base_models)
-        item["already_added"] = bool(
-            self._db.scalar("SELECT count(*) FROM models WHERE repo_id = ?", (info.repo_id,))
-        )
+        item["already_added"] = find_model(self._db, provider.name, info.repo_id, info.upstream_id) is not None
         if chosen.problem:
             item["problem"] = {"code": chosen.problem.code, "text": chosen.problem.text}
         item["selected_bytes"] = sum(f.file.size for f in files if f.file.path in chosen.selected)
-        item["quants"] = [{"quant": q, "size": s, "selected": q in picked} for q, s in sizes.items()]
+        # With copies of one quant, the size is what would be downloaded, not all of them.
+        item["quants"] = [
+            {
+                "quant": quant,
+                "size": sum(size for size, picked in found if picked) or sum(size for size, _ in found),
+                "selected": any(picked for _, picked in found),
+            }
+            for quant, found in quants.items()
+        ]
         item["files"] = [
             {
                 "path": f.file.path,
@@ -225,82 +282,155 @@ class Models:
             }
             for f in files
         ]
+        item["_source"] = {
+            "provider": provider.name,
+            "info": asdict(info),
+            "files": [[f.path, f.size, f.hash.algo, f.hash.value] for f in listing],
+        }
         return item
 
-    def get_preview(self, preview_id: int) -> dto.Preview:
+    def _preview_row(self, preview_id: int) -> tuple[Any, list[dict[str, Any]]]:
         row = self._db.one("SELECT * FROM previews WHERE id = ?", (preview_id,))
         if row is None:
-            raise NotFound("No such preview.")
-        items: list[dto.PreviewItem] = json.loads(row["items"])
+            raise NotFound("No such preview. Paste the names again.")
+        return row, json.loads(row["items"])
+
+    def get_preview(self, preview_id: int) -> dto.Preview:
+        row, stored = self._preview_row(preview_id)
+        items: Any = [{k: v for k, v in item.items() if not k.startswith("_")} for item in stored]
         return {
             "id": preview_id,
             "job": self._jobs.get(row["job_id"]),
             "items": items,
-            "selected_bytes": sum(i["selected_bytes"] for i in items),
+            "selected_bytes": sum(i["selected_bytes"] for i in items if not i["already_added"]),
             "storage": self._space.snapshot(),
         }
 
+    # Adding
+
     def add(self, request: dto.AddModelsRequest) -> dto.AddModelsResult:
-        preview = self.get_preview(request["preview_id"])
-        known = {i["repo_id"]: i for i in preview["items"]}
-        ids: list[int] = []
+        _, stored = self._preview_row(request["preview_id"])
+        known = {i["repo_id"]: i for i in stored if i["repo_id"] is not None}
+        # Everything is checked before anything is added.
         for wanted in request["items"]:
-            if wanted["repo_id"] not in known:
+            item = known.get(wanted["repo_id"])
+            if item is None:
                 raise InvalidInput(f"{wanted['repo_id']} is not in this preview.")
-            ids.append(self._add_one(wanted["repo_id"], wanted.get("priority", Priority.NORMAL), wanted.get("selected")))
+            paths = {f["path"] for f in item["files"]}
+            unknown = sorted(set(wanted.get("selected", [])) - paths)
+            if unknown:
+                raise InvalidInput(f"{wanted['repo_id']} has no file {unknown[0]}.")
+        ids: dict[int, None] = {}
+        failures: list[str] = []
+        for wanted in request["items"]:
+            chosen = wanted.get("selected")
+            try:
+                ids[self._add_one(
+                    known[wanted["repo_id"]]["_source"],
+                    wanted.get("priority", Priority.NORMAL),
+                    None if chosen is None else set(chosen),
+                )] = None  # fmt: skip
+            except LllmmError as error:
+                failures.append(f"{wanted['repo_id']}: {error.message}")
+        if failures:
+            raise Conflict(f"Added {len(ids)}. Could not add {'; '.join(failures)}")
         return {"items": [self._model(self._row(i)) for i in ids]}
 
-    def _add_one(self, repo_id: str, priority: str, chosen: list[str] | None) -> int:
-        existing = self._db.scalar("SELECT id FROM models WHERE repo_id = ?", (repo_id,))
-        if existing is not None:
-            return int(existing)
-        provider = self._providers["huggingface"]
-        info = provider.get_repo(repo_id)
-        listing: list[RemoteFile] = provider.list_files(repo_id, info.commit)
-        with self._db.tx():
-            model_id = self._db.insert(
-                "INSERT INTO models (provider, repo_id, upstream_id, kind, priority, position, commit_sha, "
-                "upstream_state, base_models, wanted, added_at, last_checked_at) "
-                "VALUES (?, ?, ?, 'other', ?, (SELECT coalesce(max(position), 0) + 1 FROM models), ?, 'ok', ?, ?, ?, ?)",
-                (
-                    provider.name, info.repo_id, info.upstream_id, priority, info.commit,
-                    json.dumps(info.base_models), json.dumps(self._settings.value("default_quants")), now(), now(),
-                ),
-            )  # fmt: skip
-            store_listing(self._db, model_id, listing)
-            reselect(self._db, self._settings, model_id)
-            if chosen is not None:
-                wanted = set(chosen)
-                for row in self._db.all("SELECT id, path, selected FROM files WHERE model_id = ?", (model_id,)):
-                    if bool(row["selected"]) != (row["path"] in wanted):
-                        self._db.execute(
-                            "UPDATE files SET override = ? WHERE id = ?", (row["path"] in wanted, row["id"])
-                        )
-        self._syncer.plan(model_id)
+    def _add_one(self, source: dict[str, Any], priority: str, chosen: set[str] | None) -> int:
+        raw = source["info"]
+        info = RepoInfo(
+            raw["repo_id"], raw["upstream_id"], raw["commit"], raw["gated"], tuple(raw["base_models"])
+        )
+        provider: str = source["provider"]
+        listing = [
+            RemoteFile(path, size, FileHash(HashAlgo(algo), value))
+            for path, size, algo, value in source["files"]
+        ]
+        with self._syncer.lock, self._db.tx():
+            existing = find_model(self._db, provider, info.repo_id, info.upstream_id)
+            if existing is not None:
+                return existing
+            model_id = create_model(self._db, self._settings, provider, info, listing, priority, chosen)
+            record(self._db, ActivityKind.MODEL_ADDED, "Added.", model_id=model_id)
+        # Not here: a file already in the folder is hashed first, which can take minutes.
+        self._syncer.plan_later(model_id)
         return model_id
+
+    # Changing
 
     def update(self, model_id: int, patch: dto.ModelPatch) -> dto.Model:
         self._row(model_id)
         self._db.execute("UPDATE models SET priority = ? WHERE id = ?", (patch["priority"], model_id))
+        self._queue.poke()
         return self._model(self._row(model_id))
 
     def remove(self, model_id: int, delete_files: bool) -> dto.DeletionResult:
-        self._row(model_id)
-        self._db.execute("DELETE FROM models WHERE id = ?", (model_id,))
-        return {"deleted_files": 0, "freed_bytes": 0}
+        model = self._row(model_id)
+        if delete_files:
+            self._storage.require()
+        deleted = freed = 0
+        with self._syncer.lock:
+            self._queue.cancel_files(model_id)
+            kept = 0
+            if delete_files:
+                provider, repo = model["provider"], model["repo_id"]
+                # Only what we downloaded or verified. Anything else stays and shows as untracked.
+                for row in self._db.all(
+                    "SELECT path FROM files WHERE model_id = ? AND local_state != 'absent' "
+                    "AND local_hash IS NOT NULL ORDER BY path",
+                    (model_id,),
+                ):
+                    try:
+                        there = self._storage.stat(provider, repo, row["path"]) is not None
+                        freed += self._storage.delete(provider, repo, [row["path"]])
+                        deleted += there
+                    except (InvalidInput, Conflict, OSError):
+                        kept += 1
+            with self._db.tx():
+                record(
+                    self._db,
+                    ActivityKind.MODEL_REMOVED,
+                    "Removed. " + (f"{deleted} files deleted." if delete_files else "Files are kept.")
+                    + (f" {kept} could not be deleted." if kept else ""),
+                    model_id=model_id,
+                )  # fmt: skip
+                self._db.execute("DELETE FROM models WHERE id = ?", (model_id,))
+        self._queue.poke()
+        return {"deleted_files": deleted, "freed_bytes": freed}
 
     def accept_upstream(self, model_id: int) -> dto.Job:
-        self._row(model_id)
-        return self.start_sync([model_id])
+        model = self._row(model_id)
+        if model["upstream_state"] != UpstreamState.REPLACED:
+            raise Conflict("This repo has not been replaced. There is nothing to accept.")
+
+        def work(ctx: JobContext) -> None:
+            row = self._row(model_id)
+            provider = self._providers[row["provider"]]
+            info = self._syncer.ask(provider.name, lambda: provider.get_repo(row["repo_id"]), ctx.cancelled)
+            with self._syncer.lock, self._db.tx():
+                self._db.execute(
+                    "UPDATE models SET upstream_id = ?, upstream_state = 'not_checked', commit_sha = NULL "
+                    "WHERE id = ?",
+                    (info.upstream_id, model_id),
+                )
+                record(
+                    self._db, ActivityKind.UPSTREAM_CHANGED, "The new repo was accepted.",
+                    model_id=model_id,
+                )  # fmt: skip
+            self._syncer.sync_models([model_id], ctx)
+
+        return self._jobs.get(self._jobs.submit(JobKind.SYNC, work, dedupe_key=f"accept:{model_id}"))
 
     def start_sync(self, model_ids: Sequence[int] | None) -> dto.Job:
-        key = "all" if model_ids is None else ",".join(str(i) for i in sorted(model_ids))
+        ids = None if model_ids is None else sorted(set(model_ids))
+        for model_id in ids or []:
+            self._row(model_id)
+        key = "all" if ids is None else ",".join(str(i) for i in ids)
         return self._jobs.get(
             self._jobs.submit(
-                JobKind.SYNC, lambda ctx: self._syncer.sync_models(model_ids, ctx), dedupe_key=f"sync:{key}"
+                JobKind.SYNC, lambda ctx: self._syncer.sync_models(ids, ctx), dedupe_key=f"sync:{key}"
             )
         )
 
     def start_rescan(self) -> dto.Job:
         return self._jobs.get(self._jobs.submit(JobKind.RESCAN, self._syncer.rescan, dedupe_key="rescan"))
-

@@ -7,8 +7,18 @@ from collections.abc import Sequence
 from typing import Any
 
 from lllmm.core import classify, selection
-from lllmm.db import Database
-from lllmm.domain import Category, ClassifiedFile, FileHash, HashAlgo, RemoteFile
+from lllmm.core.status import refresh_model
+from lllmm.db import Database, now
+from lllmm.domain import (
+    Category,
+    ClassifiedFile,
+    FileHash,
+    HashAlgo,
+    LocalState,
+    RemoteFile,
+    RepoInfo,
+    UpstreamState,
+)
 from lllmm.interfaces import SelectionRules
 from lllmm.services.settings import Settings
 
@@ -98,3 +108,140 @@ def reselect(db: Database, settings: Settings, model_id: int) -> list[Classified
             ),
         )
     return current
+
+
+# What is known about the file on disk
+
+KEPT = "kept"
+"""In local_hash_algo: a file the user chose to keep although it differs. local_hash then holds the
+upstream hash it was accepted against, so that it counts as up to date until upstream changes."""
+
+
+def set_local(
+    db: Database,
+    file_id: int,
+    state: LocalState,
+    *,
+    digest: str | None = None,
+    algo: str | None = None,
+    size: int | None = None,
+    mtime_ns: int | None = None,
+) -> None:
+    db.execute(
+        "UPDATE files SET local_state = ?, local_hash = ?, local_hash_algo = ?, local_size = ?, "
+        "local_mtime_ns = ? WHERE id = ?",
+        (state, digest, algo, size, mtime_ns, file_id),
+    )
+
+
+# Adding a model
+
+_LARGE_HASH_HIDDEN = ""
+
+
+def hidden_hashes(files: Sequence[RemoteFile]) -> bool:
+    """The source hides some hashes, as Hugging Face does for gated repos without access."""
+    return any(f.hash.value == _LARGE_HASH_HIDDEN for f in files)
+
+
+def create_model(
+    db: Database,
+    settings: Settings,
+    provider: str,
+    info: RepoInfo,
+    files: Sequence[RemoteFile],
+    priority: str,
+    chosen: set[str] | None = None,
+) -> int:
+    """Record a new model with its listing. `chosen`: the exact files the user wants, if they said."""
+    hidden = hidden_hashes(files)
+    with db.tx():
+        model_id = db.insert(
+            "INSERT INTO models (provider, repo_id, upstream_id, kind, priority, position, commit_sha, "
+            "upstream_state, base_models, wanted, added_at, last_checked_at) "
+            "VALUES (?, ?, ?, 'other', ?, (SELECT coalesce(max(position), 0) + 1 FROM models), "
+            "?, ?, ?, ?, ?, ?)",
+            (
+                provider,
+                info.repo_id,
+                info.upstream_id,
+                priority,
+                # Not seen until every hash is known, so that the listing is fetched again.
+                None if hidden else info.commit,
+                UpstreamState.GATED if hidden else UpstreamState.OK,
+                json.dumps(info.base_models),
+                json.dumps(settings.value("default_quants")),
+                now(),
+                now(),
+            ),
+        )
+        store_listing(db, model_id, files)
+        reselect(db, settings, model_id)
+        if chosen is not None:
+            choose_exactly(db, settings, model_id, chosen)
+        refresh_model(db, model_id)
+    return model_id
+
+
+def find_model(db: Database, provider: str, repo_id: str, upstream_id: str) -> int | None:
+    """The model that already mirrors this repo, under this name or an earlier one."""
+    found = db.scalar(
+        "SELECT id FROM models WHERE provider = ? AND (repo_id = ? OR upstream_id = ?) "
+        "ORDER BY repo_id = ? DESC, id",
+        (provider, repo_id, upstream_id, repo_id),
+    )
+    return None if found is None else int(found)
+
+
+# The user's choices
+
+
+def drop_quant(wanted: list[list[str]], quant: str) -> list[list[str]]:
+    """The wanted lists without this quant. A list that had chosen it goes altogether, so that
+    the next fallback is not picked up in its place."""
+    result: list[list[str]] = []
+    for slot in wanted:
+        rest = [label for label in slot if label.upper() != quant.upper()]
+        if rest:
+            result.append(rest)
+    return result
+
+
+def wanted_of(db: Database, model_id: int) -> list[list[str]]:
+    return json.loads(db.scalar("SELECT wanted FROM models WHERE id = ?", (model_id,)))
+
+
+def set_wanted(db: Database, model_id: int, wanted: list[list[str]]) -> None:
+    db.execute("UPDATE models SET wanted = ? WHERE id = ?", (json.dumps(wanted), model_id))
+
+
+def choose_exactly(db: Database, settings: Settings, model_id: int, chosen: set[str]) -> None:
+    """Make `chosen` the selection. Whole quants become quant choices, so that later versions with
+    other file names follow them; everything else becomes a choice about that one file."""
+    with db.tx():
+        reselect(db, settings, model_id)
+        quants: dict[str, list[Any]] = {}
+        for row in db.all(
+            "SELECT path, quant, variant, selected FROM files "
+            "WHERE model_id = ? AND upstream AND category = 'weights' AND quant IS NOT NULL ORDER BY path",
+            (model_id,),
+        ):
+            quants.setdefault(row["quant"], []).append(row)
+        wanted = wanted_of(db, model_id)
+        for quant, rows in quants.items():
+            # One label for several models in a repo cannot be a quant choice: it would be ambiguous.
+            if len({r["variant"] for r in rows}) > 1:
+                continue
+            ticked = [r["path"] in chosen for r in rows]
+            picked = any(r["selected"] for r in rows)
+            if all(ticked) and not picked and [quant] not in wanted:
+                wanted.append([quant])
+            elif not any(ticked) and picked:
+                wanted = drop_quant(wanted, quant)
+        set_wanted(db, model_id, wanted)
+        reselect(db, settings, model_id)
+        # An override beats every rule, so a second round finds nothing left to change.
+        for row in db.all("SELECT id, path, selected FROM files WHERE model_id = ? AND upstream", (model_id,)):
+            if bool(row["selected"]) != (row["path"] in chosen):
+                db.execute("UPDATE files SET override = ? WHERE id = ?", (row["path"] in chosen, row["id"]))
+        reselect(db, settings, model_id)
