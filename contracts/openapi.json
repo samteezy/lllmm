@@ -2467,7 +2467,8 @@
           "size",
           "category",
           "quant",
-          "selected"
+          "selected",
+          "companion"
         ],
         "properties": {
           "path": {
@@ -2489,6 +2490,10 @@
           "selected": {
             "type": "boolean",
             "description": "Selected by your defaults."
+          },
+          "companion": {
+            "type": "boolean",
+            "description": "A vision or draft file that your defaults keep as soon as a model file is selected."
           }
         }
       },

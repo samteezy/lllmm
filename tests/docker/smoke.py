@@ -115,8 +115,13 @@ def snapshot(folder: Path) -> dict[str, tuple[int, int, int]]:
 def default_ids_stop_and_restart(models: Path) -> None:
     config = volume()
     in_volume(config, "touch /config/not-ours")
-    app = start(config, f"{models}:/models")
-    assert identity(app) == ("1000 1000 1000 1000", "1000 1000 1000 1000", ""), identity(app)
+    # A volume that root owns gives the default IDs.
+    empty = start(volume(), f"{volume()}:/models")
+    assert identity(empty) == ("1000 1000 1000 1000", "1000 1000 1000 1000", ""), identity(empty)
+    assert "cannot write to /models" in docker("logs", empty)
+    stop(empty)
+
+    app = start(config, f"{models}:/models", "-e", "PUID=1000", "-e", "PGID=1000")
     found = owners(app)
     assert found["config"] == found["lllmm.db"] == "1000:1000", found
     assert found["not-ours"] == "0:0", f"A file that is not ours changed owner: {found}"
@@ -130,6 +135,21 @@ def default_ids_stop_and_restart(models: Path) -> None:
     healthy(app)
     assert api(app, "GET", "/api/v1/settings")["parallel_downloads"] == 5
     stop(app)
+
+
+def ids_of_the_folder(_: Path) -> None:
+    share = volume()
+    in_volume(share, "touch /config/keep && chown 1026:100 /config && chmod 755 /config")
+    for options, uid, gid in (
+        ((), "1026", "100"),
+        (("-e", "PUID=", "-e", "PGID="), "1026", "100"),
+        (("-e", "PGID=2345"), "1026", "2345"),
+        (("-e", "PUID=1234"), "1234", "1000"),
+    ):
+        app = start(volume(), f"{share}:/models", *options)
+        assert identity(app) == (" ".join([uid] * 4), " ".join([gid] * 4), ""), (options, identity(app))
+        assert ("cannot write" in docker("logs", app)) == (uid != "1026"), docker("logs", app)
+        stop(app)
 
 
 def chosen_ids(models: Path) -> None:
@@ -191,7 +211,10 @@ def main() -> None:
         models.chmod(0o777)
         before = snapshot(models)
         try:
-            for step in (default_ids_stop_and_restart, chosen_ids, unwritable_models, root_and_other_users):
+            for step in (
+                default_ids_stop_and_restart, ids_of_the_folder, chosen_ids, unwritable_models,
+                root_and_other_users,
+            ):  # fmt: skip
                 step(models)
                 assert snapshot(models) == before, f"The model folder changed during {step.__name__}."
                 print(f"ok  {step.__name__}")

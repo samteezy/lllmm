@@ -313,6 +313,16 @@ function updateTotals() {
   button.textContent = total === 0 && included > 0 ? "Add without downloading" : "Download";
 }
 
+// Vision and draft files go with the model files, as on the server: the first model file that is
+// ticked brings them, and they go with the last one.
+function tickCompanions(repo) {
+  const weights = $$("[data-weights]", repo);
+  const had = repo.dataset.hasWeights ?? String(weights.some((f) => f.defaultChecked));
+  const has = String(weights.some((f) => f.checked));
+  repo.dataset.hasWeights = has;
+  if (has !== had) for (const file of $$("[data-companion]", repo)) file.checked = has === "true";
+}
+
 // Choosing something to keep from a model means adding the model.
 function include(control) {
   if (control.checked) $("[data-include]", control.closest("fieldset")).checked = true;
@@ -340,61 +350,36 @@ async function addModels(form, button) {
   }, form);
 }
 
-// ---- Quant lists and folders ----
+// ---- Quant tables and folders ----
 
-function chip(label) {
-  const item = document.createElement("li");
-  item.className = "chip";
-  item.dataset.quant = label;
-  const text = document.createElement("span");
-  text.textContent = label;
-  item.append(text);
-  for (const [action, sign, name] of [
-    ["chip-earlier", "‹", `Try ${label} earlier`],
-    ["chip-later", "›", `Try ${label} later`],
-    ["chip-remove", "×", `Remove ${label}`],
-  ]) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.action = action;
-    button.setAttribute("aria-label", name);
-    button.textContent = sign;
-    item.append(button);
-  }
-  return item;
-}
+const choiceIn = (cell) => {
+  const choice = $("select", cell).value;
+  return choice === "other" ? $("input", cell).value : choice;
+};
 
-// Takes what is typed in the box into the list. False: it is not a quant label.
-function addTyped(list) {
-  const input = $("input", list);
-  const labels = input.value.split(/[,>\s]+/).filter(Boolean).map((l) => l.toUpperCase());
-  if (labels.some((l) => !/^[A-Z0-9_.-]{1,64}$/.test(l))) {
-    toast("A quant label has only letters, digits, dots, dashes and underscores.", true);
-    return false;
-  }
-  const have = new Set(readList(list));
-  for (const label of labels) if (!have.has(label)) $("ol", list).append(chip(label));
-  input.value = "";
-  return true;
-}
+const readChoices = (row) => $$("[data-choice]", row).map(choiceIn).filter(Boolean);
 
-const readList = (list) => $$("li[data-quant]", list).map((li) => li.dataset.quant);
+const readDefaults = (form) => $$("[data-quant-rows] tr", form).map(readChoices).filter((row) => row.length);
 
-function readDefaults(form) {
-  if (!$$("[data-quant-list]", form).every(addTyped)) {
-    throw new Error("Correct the quant label first.");
-  }
-  return $$("[data-slots] [data-quant-list]", form).map(readList).filter((slot) => slot.length);
-}
+const readPreferences = (form) =>
+  Object.fromEntries($$("[data-preference]", form).map((row) => [row.dataset.preference, readChoices(row)]));
 
-function addSlot(form, labels) {
-  const slot = $("[data-slot-template]", form).content.cloneNode(true).firstElementChild;
-  for (const label of labels) $("ol", slot).append(chip(label));
-  $("[data-slots]", form).append(slot);
-  if (!labels.length) $("input", slot).focus();
+function numberRows(body) {
+  $$("tr", body).forEach((row, index) => {
+    const name = `Row ${index + 1}`;
+    $("[data-row-number]", row).textContent = index + 1;
+    $("[data-action=row-remove]", row).setAttribute("aria-label", `Remove row ${index + 1}`);
+    for (const cell of $$("[data-choice]", row)) {
+      $("select", cell).setAttribute("aria-label", `${name}, ${cell.dataset.label}`);
+      $("input", cell).setAttribute("aria-label", `${name}, ${cell.dataset.label}, other quant`);
+    }
+  });
 }
 
 let folderField;
+
+// As the container sees it, such as /models/llm.
+const fullPath = (path) => $("#folder-dialog").dataset.share + (path && "/" + path);
 
 async function openFolder(path) {
   const dialog = $("#folder-dialog");
@@ -409,7 +394,7 @@ async function openFolder(path) {
     return;
   }
   dialog.dataset.path = folder.path;
-  $("[data-folder-path]", dialog).textContent = "/" + folder.path;
+  $("[data-folder-path]", dialog).textContent = fullPath(folder.path);
   const rows = $("[data-folder-rows]", dialog);
   rows.replaceChildren();
   const entries = folder.folders.map((f) => [f.name, f.path]);
@@ -424,15 +409,17 @@ async function openFolder(path) {
     item.append(button);
     rows.append(item);
   }
+  if (!folder.folders.length) {
+    const item = document.createElement("li");
+    item.className = "none";
+    item.textContent = "No subfolders here.";
+    rows.append(item);
+  }
   if (!folder.writable) showError(dialog, "The app cannot write to this folder. Choose another one.");
   $("[data-action=use-folder]", dialog).disabled = !folder.writable;
 }
 
-function chosenFolder(form) {
-  const field = $("[data-folder-field]", form);
-  if (field.hasAttribute("data-unset")) throw new Error("Choose a folder first.");
-  return field.dataset.folder;
-}
+const chosenFolder = (form) => $("[data-folder-field]", form).dataset.folder;
 
 const bytes = (input) => Math.round(Number(input.value) * 1e9);
 
@@ -459,10 +446,11 @@ const forms = {
     const patch = {
       folder: chosenFolder(form),
       default_quants: readDefaults(form),
+      ...readPreferences(form),
       quota_bytes: quota(form),
       setup_complete: true,
     };
-    if (!patch.default_quants.length) throw new Error("Add at least one quant.");
+    if (!patch.default_quants.length) throw new Error("Choose at least one quant.");
     await api("PATCH", "/settings", patch);
     location.assign("/models");
   },
@@ -483,8 +471,7 @@ const forms = {
   defaults(form) {
     return saveSettings({
       default_quants: readDefaults(form),
-      mmproj_preference: readList($("[aria-label^='Vision files']", form).parentElement),
-      draft_preference: readList($("[aria-label^='Draft files']", form).parentElement),
+      ...readPreferences(form),
       include_loras: form.elements.include_loras.checked,
     });
   },
@@ -690,24 +677,20 @@ const actions = {
     await api("PATCH", "/settings", { hf_token: null });
     location.reload();
   }),
-  "chip-add": (button) => addTyped(button.closest("[data-quant-list]")),
-  "chip-remove": (button) => {
-    const list = button.closest("[data-quant-list]");
-    button.closest("li").remove();
-    $("input", list).focus();
+  "row-add": (button) => {
+    const form = button.closest("form");
+    const row = $("[data-row-template]", form).content.firstElementChild.cloneNode(true);
+    const body = $("[data-quant-rows]", form);
+    body.append(row);
+    numberRows(body);
+    $("select", row).focus();
   },
-  "chip-earlier": (button) => {
-    const item = button.closest("li");
-    if (item.previousElementSibling) item.previousElementSibling.before(item);
-    button.focus();
+  "row-remove": (button) => {
+    const form = button.closest("form");
+    button.closest("tr").remove();
+    numberRows($("[data-quant-rows]", form));
+    $("[data-action=row-add]", form).focus();
   },
-  "chip-later": (button) => {
-    const item = button.closest("li");
-    if (item.nextElementSibling) item.nextElementSibling.after(item);
-    button.focus();
-  },
-  "slot-add": (button) => addSlot(button.closest("form"), button.dataset.quants.split(",").filter(Boolean)),
-  "slot-remove": (button) => button.closest("li.slot").remove(),
   "pick-folder": async (button) => {
     folderField = button.closest("[data-folder-field]");
     $("#folder-dialog").showModal();
@@ -717,8 +700,7 @@ const actions = {
   "use-folder": (button) => {
     const dialog = button.closest("dialog");
     folderField.dataset.folder = dialog.dataset.path;
-    folderField.removeAttribute("data-unset");
-    $("[data-folder-name]", folderField).textContent = "/" + dialog.dataset.path;
+    $("[data-folder-name]", folderField).textContent = fullPath(dialog.dataset.path);
     dialog.close();
   },
 };
@@ -785,13 +767,19 @@ document.addEventListener("change", (event) => {
     apply(control, "PATCH", `/models/${modelOf(control)}/files/${data.categoryOf}`, body);
   } else if ("priorityOf" in data) {
     apply(control, "PATCH", `/models/${data.priorityOf}`, { priority: control.value });
+  } else if ("quantChoice" in data) {
+    const input = $("input", control.parentElement);
+    input.hidden = input.disabled = control.value !== "other";
+    if (!input.hidden) input.focus();
   } else if ("quantPick" in data) {
     for (const file of $$("[data-file]", control.closest("fieldset"))) {
       if (file.dataset.fileQuant === control.value) file.checked = control.checked;
     }
+    tickCompanions(control.closest("fieldset"));
     include(control);
     updateTotals();
   } else if ("file" in data) {
+    if ("weights" in data) tickCompanions(control.closest("fieldset"));
     include(control);
     updateTotals();
   } else if ("include" in data) {
@@ -800,14 +788,6 @@ document.addEventListener("change", (event) => {
     $("[data-weekday]", control.closest("fieldset")).hidden = control.value === "day";
   } else if (control.name === "quota") {
     control.form.elements.unlimited.checked = control.value === "";
-  }
-});
-
-document.addEventListener("keydown", (event) => {
-  const list = event.target.closest?.("[data-quant-list]");
-  if (event.key === "Enter" && list && event.target.nodeName === "INPUT") {
-    event.preventDefault();
-    addTyped(list);
   }
 });
 

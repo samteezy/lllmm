@@ -1,6 +1,6 @@
 #!/bin/sh
-# Starts the app as PUID:PGID. Nothing here may change the owner or permissions of anything
-# in the model folder.
+# Starts the app as PUID:PGID, or as the owner of the model folder. Nothing here may change the
+# owner or permissions of anything in the model folder.
 set -eu
 
 CONFIG_DIR=${LLLMM_CONFIG_DIR:-/config}
@@ -78,7 +78,19 @@ check_models() {
     fi
 }
 
+# Without PUID, the owner of the model folder is used, so that it can be written to. Not root, and
+# not an ID that check_id refuses.
+use_folder_owner() {
+    owner=$(stat -c %u "$MODELS_DIR" 2>/dev/null) || return 0
+    group=$(stat -c %g "$MODELS_DIR" 2>/dev/null) || return 0
+    case $owner in 0 | ??????????*) return 0 ;; esac
+    PUID=$owner
+    case $group in ??????????*) ;; *) PGID=${PGID:-$group} ;; esac
+    say "PUID is not set. Running as the owner of $MODELS_DIR: user ID $PUID, group ID ${PGID:-1000}."
+}
+
 if [ "$(id -u)" = 0 ]; then
+    [ -n "${PUID:-}" ] || use_folder_owner
     PUID=${PUID:-1000}
     check_id PUID "$PUID"
     if [ "$PUID" -eq 0 ]; then

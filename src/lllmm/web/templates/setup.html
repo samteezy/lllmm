@@ -2,20 +2,25 @@
 {% import "_macros.html" as m %}
 {% block title %}Setup{% endblock %}
 {% block main %}
-<div class="narrow">
+<div class="setup">
   <h1>Set up LLLMM</h1>
-  <p>Three choices, then you can add models. Nothing is downloaded before you finish. All of this can be changed later in Settings.</p>
+  <p>Check these settings, then you can add models. Nothing is downloaded before you finish. All of this can be changed later in Settings.</p>
   <form data-form="setup" method="post">
     <fieldset>
       <legend>1. Folder for the models</legend>
-      {{ m.folder_field(settings.folder) }}
+      <p class="hint">Models are saved here. {{ share }} is the folder you mounted in your compose file.</p>
+      {{ m.folder_field(settings.folder, share, "Use a subfolder") }}
     </fieldset>
     <fieldset>
       <legend>2. Which quants to keep</legend>
-      {{ m.default_quants(settings.default_quants or [PRESETS[0][1]]) }}
+      {{ m.default_quants(settings.default_quants or DEFAULT_QUANTS) }}
     </fieldset>
     <fieldset>
-      <legend>3. Storage quota</legend>
+      <legend>3. Vision and draft files</legend>
+      {{ m.preferences(settings) }}
+    </fieldset>
+    <fieldset>
+      <legend>4. Storage quota</legend>
       <p class="hint">The most space the mirror may use. Downloads that would go over it wait.</p>
       <div class="row">
         <label for="quota">Quota in GB</label>
@@ -27,6 +32,5 @@
     <button class="primary">Finish setup</button>
   </form>
 </div>
-{{ m.quant_datalist() }}
-{{ m.folder_dialog() }}
+{{ m.folder_dialog(share) }}
 {% endblock %}

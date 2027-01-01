@@ -39,6 +39,7 @@ body {
 }
 main { padding: 16px 20px 48px; max-width: 1400px; margin: 0 auto; }
 main.narrow, .narrow { max-width: 620px; margin-inline: auto; }
+.setup { max-width: 900px; margin-inline: auto; }
 h1 { font-size: 20px; margin: 0 0 12px; min-width: 0; }
 h2 { font-size: 16px; margin: 28px 0 8px; }
 h3 { font-size: 14px; margin: 18px 0 6px; }
@@ -170,20 +171,22 @@ summary { cursor: pointer; }
 .units th.name ul { padding-left: 16px; margin: 4px 0; font-size: 12px; color: var(--dim); }
 .progress { white-space: nowrap; }
 
-.settings > section { max-width: 780px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+.settings > section { max-width: 900px; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
 .settings .row > label:first-child:not(.check) { min-width: 150px; }
 .settings fieldset.row label { min-width: 0; }
 input[type="number"] { width: 130px; }
 output { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-.slots { list-style: none; padding: 0; margin: 0; }
-.slot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
-.quant-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; }
-.chips { display: flex; flex-wrap: wrap; gap: 4px 6px; list-style: none; padding: 0; margin: 0; }
-.chip { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 5px; padding: 1px 2px 1px 8px; background: var(--soft); }
-.chip + .chip::before { content: "then"; position: static; order: -1; font-size: 11px; color: var(--dim); margin-right: 6px; }
-.chip button { border: 0; background: none; min-height: 24px; padding: 0 6px; }
-.chip-add { display: inline-flex; gap: 4px; }
-.chip-add input { width: 120px; }
+.choices { margin: 8px 0; table-layout: fixed; }
+.choices th, .choices td { padding: 6px 8px 6px 0; }
+.choices thead th:first-child { width: 120px; }
+.choices.numbered thead th:first-child { width: 44px; }
+.choices.numbered thead th:last-child { width: 78px; }
+.choices tbody th { font-weight: 600; line-height: 30px; }
+.choices tbody tr:hover { background: none; }
+.choices .actions { padding-right: 0; }
+.choices .actions button { min-height: 30px; }
+.choices select, .choices td input { width: 100%; }
+.choices td input { margin-top: 4px; }
 
 dialog { color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 18px; width: min(460px, calc(100vw - 24px)); }
 dialog::backdrop { background: rgb(0 0 0 / 0.5); }
@@ -193,6 +196,7 @@ dialog p { white-space: pre-line; overflow-wrap: anywhere; }
 .folder-rows { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 5px; }
 .folder-rows button { width: 100%; text-align: left; border: 0; border-radius: 0; background: none; }
 .folder-rows button:hover { background: var(--soft); }
+.folder-rows .none { padding: 7px 12px; color: var(--dim); }
 
 #toast { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: calc(100vw - 24px); }
 #toast.show { background: var(--text); color: var(--bg); border-radius: 6px; padding: 9px 16px; z-index: 10; width: max-content; }

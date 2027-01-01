@@ -17,7 +17,7 @@ from typing import Any
 from wsgiref.types import StartResponse, WSGIApplication, WSGIEnvironment
 
 import pytest
-from playwright.sync_api import Browser, ConsoleMessage, Page, expect, sync_playwright
+from playwright.sync_api import Browser, ConsoleMessage, Locator, Page, expect, sync_playwright
 from werkzeug.serving import BaseWSGIServer, WSGIRequestHandler, make_server
 
 from lllmm.container import Container
@@ -124,21 +124,25 @@ def test_setup(page: Page, serve: Serve, make_app: Callable[[], Container]) -> N
     url = serve(app)
     page.goto(url)
     expect(page).to_have_url(url + "/setup")
-    page.get_by_role("button", name="Finish setup").click()
-    expect(page.locator("form .error")).to_have_text("Choose a folder first.")
+    share = str(app.config.share)
+    expect(page.locator("[data-folder-name]")).to_have_text(share)
 
-    page.get_by_role("button", name="Choose folder").click()
+    page.get_by_role("button", name="Use a subfolder").click()
     dialog = page.get_by_role("dialog", name="Choose a folder")
+    expect(dialog.get_by_text("No subfolders here.")).to_have_count(0)
     dialog.get_by_role("button", name="llm").click()
-    expect(dialog.locator("[data-folder-path]")).to_have_text("/llm")
+    expect(dialog.locator("[data-folder-path]")).to_have_text(share + "/llm")
+    expect(dialog.get_by_text("No subfolders here.")).to_be_visible()
     dialog.get_by_role("button", name="Up one level").click()
-    expect(dialog.locator("[data-folder-path]")).to_have_text("/")
+    expect(dialog.locator("[data-folder-path]")).to_have_text(share)
     dialog.get_by_role("button", name="llm").click()
-    expect(dialog.locator("[data-folder-path]")).to_have_text("/llm")
+    expect(dialog.locator("[data-folder-path]")).to_have_text(share + "/llm")
     dialog.get_by_role("button", name="Use this folder").click()
-    expect(page.locator("[data-folder-name]")).to_have_text("/llm")
+    expect(page.locator("[data-folder-name]")).to_have_text(share + "/llm")
 
-    page.get_by_role("button", name="Q8_0", exact=True).click()
+    page.get_by_role("button", name="Add a row").click()
+    page.get_by_label("Row 2, 1st choice", exact=True).select_option("Q8_0")
+    page.get_by_label("Vision (mmproj), 1st choice", exact=True).select_option("F32")
     page.get_by_label("No limit").uncheck()
     page.get_by_role("button", name="Finish setup").click()
     expect(page.locator("form .error")).to_contain_text("Enter a quota")
@@ -147,8 +151,21 @@ def test_setup(page: Page, serve: Serve, make_app: Callable[[], Container]) -> N
     expect(page).to_have_url(url + "/models")
     settings = app.settings.get()
     assert settings["setup_complete"] and settings["folder"] == "llm"
-    assert settings["default_quants"] == [["UD-Q4_K_M", "Q4_K_M", "Q4_K_S"], ["Q8_0"]]
+    assert settings["default_quants"] == [["UD-Q4_K_XL", "Q4_K_M", "Q4_K_S"], ["Q8_0"]]
+    assert settings["mmproj_preference"] == ["F32", "BF16", "Q8_0"]
+    assert settings["draft_preference"] == ["Q8_0", "BF16", "F16"]
     assert settings["quota_bytes"] == 500 * 10**9
+
+
+def test_setup_without_changes(page: Page, serve: Serve, make_app: Callable[[], Container]) -> None:
+    app = make_app()
+    url = serve(app)
+    page.goto(url)
+    page.get_by_role("button", name="Finish setup").click()
+    expect(page).to_have_url(url + "/models")
+    assert app.settings.get()["folder"] == ""
+    page.goto(url + "/settings")
+    expect(page.locator("[data-folder-name]")).to_have_text(str(app.config.share))
 
 
 def test_add_with_preview(page: Page, serve: Serve, app: Container) -> None:
@@ -186,6 +203,35 @@ def test_add_with_preview(page: Page, serve: Serve, app: Container) -> None:
     added = app.models.detail(app.db.scalar("SELECT id FROM models"))
     assert added["model"]["priority"] == "high"
     assert added["model"]["quants"] == ["Q8_0"]
+
+
+def test_ticking_a_quant_brings_the_vision_file(page: Page, serve: Serve, app: Container) -> None:
+    app.settings.update({"default_quants": [["Q1_NONE"]]})
+    page.goto(serve(app) + "/models")
+    page.get_by_label("Add models").fill("unsloth/gemma-3-4b-it-GGUF")
+    page.get_by_role("button", name="Preview").click()
+    preview = page.locator("#preview")
+    preview.get_by_text("Single files").click()
+    vision = preview.get_by_label("mmproj-F16.gguf", exact=True)
+    expect(vision).not_to_be_checked()
+    quant = preview.get_by_label("Q8_0 4.1 GB")
+    quant.check()
+    expect(vision).to_be_checked()
+    quant.uncheck()
+    expect(vision).not_to_be_checked()
+    preview.get_by_label("gemma-3-4b-it-Q4_K_M.gguf").check()
+    expect(vision).to_be_checked()
+    # Unticked by hand, it stays that way when another quant is added.
+    vision.uncheck()
+    quant.check()
+    expect(vision).not_to_be_checked()
+    vision.check()
+    preview.get_by_role("button", name="Download").click()
+    toast(page, "Added 1 model.")
+    rows = app.db.all("SELECT path FROM files WHERE selected AND category IN ('weights', 'mmproj') ORDER BY path")
+    assert [r["path"] for r in rows] == [
+        "gemma-3-4b-it-Q4_K_M.gguf", "gemma-3-4b-it-Q8_0.gguf", "mmproj-F16.gguf",
+    ]  # fmt: skip
 
 
 def test_defaults_need_one_paste_and_two_clicks(page: Page, serve: Serve, app: Container) -> None:
@@ -461,22 +507,36 @@ def test_settings(page: Page, serve: Serve, app: Container) -> None:
     assert app.settings.get()["quota_bytes"] == 1500 * 10**9
 
     defaults = page.locator("form[data-form=defaults]")
-    defaults.get_by_role("button", name="Q4_K_M or closest").click()
-    added = defaults.locator("[data-slots] .slot").last
-    added.get_by_role("button", name="Try Q4_K_M earlier").click()
-    added.get_by_role("button", name="Remove Q4_K_S").click()
-    added.get_by_label("add a quant").fill("q6_k")
-    added.get_by_label("add a quant").press("Enter")
-    added.get_by_role("button", name="Try Q4_K_M later").click()
-    defaults.get_by_role("button", name="Empty row").click()
-    defaults.locator("[data-slots] .slot").first.get_by_role("button", name="Remove row").click()
+
+    def choice(name: str) -> Locator:
+        return defaults.get_by_label(name, exact=True)
+
+    expect(choice("Row 1, 1st choice")).to_have_value("Q4_K_M")
+    for _ in range(3):
+        defaults.get_by_role("button", name="Add a row").click()
+    choice("Row 2, 1st choice").select_option("Q8_0")
+    defaults.get_by_role("button", name="Remove row 1").click()
+    # The other rows are numbered again.
+    expect(defaults.locator("[data-row-number]")).to_have_text(["1", "2", "3"])
+    expect(choice("Row 1, 1st choice")).to_have_value("Q8_0")
+    choice("Row 2, 1st choice").select_option("Q6_K")
+    choice("Row 2, 3rd choice").select_option("Other…")
+    other = choice("Row 2, 3rd choice, other quant")
+    other.fill("not a quant!")
+    choice("Draft, 1st choice").select_option("None")
     defaults.get_by_label("Download LoRA").uncheck()
     defaults.get_by_role("button", name="Save").click()
-    eventually(lambda: app.settings.get()["include_loras"] is False)
-    assert app.settings.get()["default_quants"] == [["UD-Q4_K_M", "Q4_K_M", "Q6_K"]]
-    defaults.get_by_label("Vision files: add a quant").fill("not a quant!")
+    assert other.evaluate("input => !input.checkValidity()")
+    assert app.settings.get()["include_loras"] is True
+    other.fill("ud-iq3_xxs")
     defaults.get_by_role("button", name="Save").click()
-    expect(defaults.locator(".error")).to_have_text("Correct the quant label first.")
+    eventually(lambda: app.settings.get()["include_loras"] is False)
+    settings = app.settings.get()
+    assert settings["default_quants"] == [["Q8_0"], ["Q6_K", "UD-IQ3_XXS"]]
+    assert settings["mmproj_preference"] == ["F16", "BF16", "Q8_0"]
+    assert settings["draft_preference"] == ["BF16", "F16"]
+    page.reload()
+    expect(choice("Row 2, 2nd choice")).to_have_value("UD-IQ3_XXS")
 
     normal = page.locator("[data-schedule=schedule_normal]")
     normal.get_by_label("Check every").select_option("day")
@@ -499,7 +559,7 @@ def test_settings(page: Page, serve: Serve, app: Container) -> None:
     dialog = page.get_by_role("dialog", name="Choose a folder")
     dialog.get_by_role("button", name="Up one level").click()
     dialog.get_by_role("button", name="other").click()
-    expect(dialog.locator("[data-folder-path]")).to_have_text("/other")
+    expect(dialog.locator("[data-folder-path]")).to_have_text(f"{app.config.share}/other")
     dialog.get_by_role("button", name="Use this folder").click()
     folder.get_by_role("button", name="Save").click()
     eventually(lambda: app.settings.get()["folder"] == "other")

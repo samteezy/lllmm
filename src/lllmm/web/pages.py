@@ -18,15 +18,14 @@ from lllmm.domain import NotFound
 
 PAGE_SIZES = (25, 50, 100)
 COMMON_QUANTS = (
-    "Q4_K_M", "UD-Q4_K_M", "Q4_K_S", "Q4_0", "IQ4_XS", "IQ4_NL", "UD-Q4_K_XL", "Q3_K_M",
-    "Q5_K_M", "Q6_K", "Q8_0", "BF16", "F16", "F32",
+    "F32", "BF16", "F16", "Q8_0", "UD-Q6_K_XL", "Q6_K", "UD-Q5_K_XL", "Q5_K_M", "Q5_K_S",
+    "UD-Q4_K_XL", "UD-Q4_K_M", "Q4_K_M", "Q4_K_S", "Q4_0", "IQ4_NL", "IQ4_XS",
+    "UD-Q3_K_XL", "Q3_K_M", "Q3_K_S", "UD-Q2_K_XL", "Q2_K",
 )  # fmt: skip
-PRESETS = (
-    ("Q4_K_M or closest", ("UD-Q4_K_M", "Q4_K_M", "Q4_K_S")),
-    ("Q5_K_M or closest", ("UD-Q5_K_M", "Q5_K_M", "Q5_K_S")),
-    ("Q8_0", ("Q8_0",)),
-    ("Full precision", ("BF16", "F16", "F32")),
-)
+"""Offered in the lists, largest first. Any other label can be typed."""
+DEFAULT_QUANTS = (("UD-Q4_K_XL", "Q4_K_M", "Q4_K_S"),)
+"""Filled in at setup. Unsloth has the first one for most models, and others have the second."""
+ORDINALS = ("1st", "2nd", "3rd", *(f"{n}th" for n in range(4, 21)))
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
@@ -103,7 +102,7 @@ class Pages:
     def setup(self) -> str | Response:
         if self.app.db.get_setting("setup_complete"):
             return redirect(url_for("pages.models"))
-        return self.render("setup.html", settings=self.app.settings.get())
+        return self.render("setup.html", settings=self.app.settings.get(), share=self.app.config.share)
 
     def models(self) -> str | Response:
         if (other := self.needs_setup()) is not None:
@@ -211,6 +210,7 @@ class Pages:
         return self.render(
             "settings.html",
             settings=self.app.settings.get(),
+            share=self.app.config.share,
             untracked=self.app.folders.untracked(),
         )
 
@@ -256,7 +256,8 @@ def register(app: Flask, container: Container, contract: Contract, auth: Auth) -
         "PRIORITY": words.PRIORITY,
         "PAGE_SIZES": PAGE_SIZES,
         "COMMON_QUANTS": COMMON_QUANTS,
-        "PRESETS": PRESETS,
+        "DEFAULT_QUANTS": DEFAULT_QUANTS,
+        "ORDINALS": ORDINALS,
         "WEEKDAYS": WEEKDAYS,
     }
     # Globals, not context: imported macros see only these.

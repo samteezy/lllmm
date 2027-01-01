@@ -14,23 +14,15 @@ It runs in Docker on a NAS and checks on a schedule for files that changed.
 
 ## Install on Synology (DSM 7.2 or later)
 
-1. Create the share for models: Control Panel > Shared Folder > Create, and name it `llm`.
-2. In File Station, open the `docker` share (Container Manager made it) and create a folder `lllmm`.
-3. Find your user and group ID. Turn on SSH in Control Panel > Terminal & SNMP, then run:
-
-   ```sh
-   ssh your-user@NAS
-   id
-   ```
-
-   From `uid=1026(you) gid=100(users)`, your `PUID` is `1026` and your `PGID` is `100`.
-   Make sure this user has read and write access to both folders. You can turn SSH off again.
-4. In Container Manager, open Project > Create. Name it `lllmm`, set the path to
+1. In File Station, open the `docker` share (Container Manager made it) and create a folder `lllmm`.
+   Inside it, create two folders: `config` and `models`.
+2. In Container Manager, open Project > Create. Name it `lllmm`, set the path to
    `/volume1/docker/lllmm`, and choose to create a `docker-compose.yml`.
-5. Paste the contents of [docker-compose.yml](docker-compose.yml). Set `PUID`, `PGID` and `TZ`.
-   If your shares are not on `volume1`, change the two paths. Finish the wizard to start it.
-6. Open `http://NAS:8484`, with the name or IP address of your NAS.
-7. On first run, choose the folder for the mirror, your default quants, and a quota or "no limit".
+3. Paste the contents of [docker-compose.yml](docker-compose.yml) and set `TZ`. If your `docker`
+   share is not on `volume1`, or the models go somewhere else, change the two paths. Finish the
+   wizard to start it.
+4. Open `http://NAS:8484`, with the name or IP address of your NAS.
+5. On first run, check the folder, your default quants, and the quota, then press "Finish setup".
    Nothing downloads before this.
 
 Then paste one or more repo names (`owner/repo`) or URLs, check the preview, and press Download.
@@ -70,8 +62,10 @@ remove a model and its files, files you changed or put there yourself stay.
 Files keep their names and folders:
 
 ```
-/volume1/llm/<folder you chose>/huggingface/<owner>/<repo>/<path in the repo>
+/volume1/docker/lllmm/models/huggingface/<owner>/<repo>/<path in the repo>
 ```
+
+If you chose a subfolder, it comes before `huggingface`.
 
 To get one back, copy it with File Station or over your network share. Copy it; do not move or edit
 it in place, or LLLMM reports it as missing or as a conflict.
@@ -110,7 +104,7 @@ Leave out the `Authorization` line if you have no password.
 
 ## Upgrade and back up
 
-Back up `/volume1/docker/lllmm`. Stop the project first, so that the database is not in use.
+Back up `/volume1/docker/lllmm/config`. Stop the project first, so that the database is not in use.
 It can hold your Hugging Face token, so keep the backup private.
 
 To upgrade LLLMM, back up, then run over SSH:
@@ -123,16 +117,21 @@ sudo docker compose up -d
 
 ## Permission errors
 
-The log (Container Manager > Container > lllmm > Log) shows the user and group ID the app runs as,
-and who owns the folder.
+LLLMM runs as the user who owns the models folder, so normally there is nothing to set. If root owns
+the folder, it runs as user ID 1000, group ID 1000. That is usually the case when you mount a whole
+shared folder, or when Docker created the folder. `PUID` and `PGID` in the compose file choose
+another user. To find your IDs, turn on SSH in Control Panel > Terminal & SNMP and run `id`: from
+`uid=1026(you) gid=100(users)`, `PUID` is `1026` and `PGID` is `100`.
 
-- "cannot write to /models": give the `PUID` user read and write access to the `llm` share
-  (Control Panel > Shared Folder > Edit > Permissions), or change `PUID` and `PGID`. Then restart.
-  Check that the volume line does not end in `:ro`.
-- "Cannot write to /config": do the same for `/volume1/docker/lllmm`.
+If there is a problem, the log (Container Manager > Container > lllmm > Log) shows the user and group
+ID the app runs as, and who owns the folder.
 
-LLLMM never changes the owner or permissions of anything in the model folder. If you changed
-`PUID` and older model files belong to another user, change their permissions in File Station.
+- "cannot write to /models": set `PUID` and `PGID` to a user who has read and write access to the
+  folder, and build the project again. Check that the volume line does not end in `:ro`.
+- "Cannot write to /config": do the same for the config folder.
+
+LLLMM never changes the owner or permissions of anything in the model folder. If the app
+now runs as another user and cannot change older files, change their permissions in File Station.
 
 ## Development
 

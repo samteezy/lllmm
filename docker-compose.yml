@@ -1,4 +1,4 @@
-# For Synology Container Manager (DSM 7.2 or later). See README.md.
+# The paths are for a Synology NAS. Change them for any other Docker host. See README.md.
 services:
   lllmm:
     image: ghcr.io/samteezy/lllmm:latest
@@ -6,17 +6,15 @@ services:
     ports:
       - "8484:8484"  # The web page: http://NAS:8484
     volumes:
-      - /volume1/docker/lllmm:/config  # Database and settings. Back this up.
-      - /volume1/llm:/models  # Share that holds the model files.
+      - /volume1/docker/lllmm/config:/config  # Database and settings. Back this up.
+      - /volume1/docker/lllmm/models:/models  # The model files. Can be any folder.
     environment:
-      PUID: "1000"  # User ID that owns new files. Run "id" over SSH to find yours.
-      PGID: "1000"  # Group ID that owns new files.
       TZ: "Etc/UTC"  # Your time zone, such as Europe/London. Schedules use it.
       # LLLMM_PASSWORD: "change-me"  # Ask for this password. Write a $ as $$.
       # LLLMM_HOSTS: "lllmm.example.com"  # Extra host names to answer to, separated by commas.
       # HF_TOKEN: "hf_..."  # Hugging Face token for gated or private repos.
       # LLLMM_PORT: "8484"  # Port inside the container. Change "ports" above to match.
-    security_opt:
-      - no-new-privileges:true
+      # PUID: "1026"  # User ID to run as. Without it, the owner of the models folder.
+      # PGID: "100"  # Group ID to run as.
     stop_grace_period: 30s  # Time to stop downloads cleanly. They resume at the next start.
     restart: unless-stopped

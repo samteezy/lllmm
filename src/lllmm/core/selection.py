@@ -165,9 +165,10 @@ def select(files: Sequence[ClassifiedFile], rules: SelectionRules) -> Selection:
         picked |= {f.file.path for f in plain_weights if f.file.path not in extra}
     by_hand = any(rules.overrides.get(f.file.path) for f in weights)
     # A projector or draft is no use without the model it belongs to.
+    companions = _preferred([f for f in files if f.category is Category.MMPROJ], rules.mmproj)
+    companions |= _preferred([f for f in files if f.category is Category.DRAFT], rules.draft)
     if picked or by_hand or not weights:
-        picked |= _preferred([f for f in files if f.category is Category.MMPROJ], rules.mmproj)
-        picked |= _preferred([f for f in files if f.category is Category.DRAFT], rules.draft)
+        picked |= companions
     if rules.include_loras or not weights:
         picked |= {f.file.path for f in files if f.category is Category.LORA}
 
@@ -196,4 +197,5 @@ def select(files: Sequence[ClassifiedFile], rules: SelectionRules) -> Selection:
     # Once the user has chosen model files by hand, unmatched quants are no longer news.
     if by_hand:
         problem = None
-    return Selection(selected, blocked, wanted, problem or _missing_reason(files, selected))
+    problem = problem or _missing_reason(files, selected)
+    return Selection(selected, blocked, wanted, problem, frozenset(companions - blocked))
