@@ -47,7 +47,9 @@ class Provider(Protocol):
         """Follows renames: the result's repo_id is the current name."""
         ...
 
-    def list_files(self, repo_id: str, commit: str) -> list[RemoteFile]: ...
+    def list_files(self, repo_id: str, commit: str) -> list[RemoteFile]:
+        """All files at one commit. Hashes are empty where the source hides them (gated repos)."""
+        ...
 
     def resolve_download(self, repo_id: str, commit: str, path: str) -> DownloadTarget:
         """A fresh address for one file at one commit. Raises FileGone if it is not there.

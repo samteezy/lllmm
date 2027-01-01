@@ -49,7 +49,9 @@ def store_listing(db: Database, model_id: int, files: Sequence[RemoteFile]) -> N
             db.execute(
                 "INSERT INTO files (model_id, path, category, unit_key, size, hash_algo, hash) "
                 "VALUES (?, ?, ?, '', ?, ?, ?) ON CONFLICT (model_id, path) DO UPDATE SET "
-                "size = excluded.size, hash_algo = excluded.hash_algo, hash = excluded.hash, upstream = 1",
+                "size = excluded.size, hash_algo = excluded.hash_algo, "
+                # A hidden hash says nothing new, so the known one stays.
+                "hash = iif(excluded.hash = '', hash, excluded.hash), upstream = 1",
                 (model_id, f.path, Category.OTHER, f.size, f.hash.algo, f.hash.value),
             )
 

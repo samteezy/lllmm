@@ -396,3 +396,12 @@ def test_slow_server_times_out(site: Scripted) -> None:
     provider = HuggingFace(lambda: None, endpoint=site.url, timeout=0.05)
     with pytest.raises(ProviderError, match="Could not reach"):
         provider.get_repo("owner/repo")
+
+
+def test_hashes_of_gated_repos_are_unknown_without_access(hub: FakeHub) -> None:
+    hub.push("acme/gated", {"config.json": b"{}", "model.safetensors": b"x" * 5000}, gated=True)
+    for token, known in (("", False), (hub.token, True)):
+        provider = HuggingFace(lambda token=token: token, hub.url)
+        found = {f.path: f.hash.value for f in provider.list_files("acme/gated", provider.get_repo("acme/gated").commit)}
+        assert found["config.json"]
+        assert bool(found["model.safetensors"]) is known

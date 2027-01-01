@@ -10,7 +10,7 @@ Behaviour copied from the real site, checked on 2027-01-01:
 - GET /<repo>/resolve/<rev>/<path>  302 to a signed address on another host for large files;
                                     small files are answered directly, with ranges too
 - unknown repo: 401 with "Invalid username or password." and no X-Error-Code
-- gated repo:   API answers 200, files answer 401 with X-Error-Code: GatedRepo
+- gated repo:   API answers 200 with asterisks for the SHA-256 of LFS files, files answer 401 with X-Error-Code: GatedRepo
 - missing file: 404 with X-Error-Code: EntryNotFound; missing commit: RevisionNotFound
 - rate limit:   429 with ratelimit: "api";r=0;t=<seconds>
 """
@@ -212,6 +212,10 @@ class _Handler(BaseHTTPRequestHandler):
             start = int(query.get("cursor", ["0"])[0])
             names = sorted(files)
             entries = [self._entry(name, files[name]) for name in names[start : start + self.hub.page_size]]
+            if repo.gated and self.headers.get("Authorization") != f"Bearer {self.hub.token}":
+                for entry in entries:
+                    if "lfs" in entry:
+                        entry["lfs"]["oid"] = "*" * 64
             if start == 0 and any("/" in name for name in names):
                 entries.insert(0, {"type": "directory", "path": next(n for n in names if "/" in n).split("/")[0], "size": 0, "oid": "0" * 40})
             headers: dict[str, str] = {}

@@ -70,6 +70,22 @@ def test_usable_again_after_close(db: Database) -> None:
     assert db.get_setting("a") == 1
 
 
+def test_closing_while_another_thread_works(db: Database) -> None:
+    started, results = threading.Event(), list[int]()
+
+    def count() -> None:
+        started.set()
+        for _ in range(200):
+            results.append(db.scalar("SELECT count(*) FROM sqlite_master"))
+
+    thread = threading.Thread(target=count)
+    thread.start()
+    started.wait()
+    db.close()
+    thread.join()
+    assert len(results) == 200
+
+
 def test_times_sort_as_text() -> None:
     first, second = now(), now()
     assert first <= second and first.endswith("Z") and len(first) == 24

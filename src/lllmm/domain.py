@@ -168,6 +168,7 @@ class Level(StrEnum):
 class FileHash:
     algo: HashAlgo
     value: str
+    """Empty if the source hides it, as Hugging Face does for gated repos without access."""
 
 
 @dataclass(frozen=True, slots=True)

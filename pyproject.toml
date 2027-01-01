@@ -30,6 +30,8 @@ force-include = { "contracts/openapi.json" = "lllmm/openapi.json" }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
+# Connections of threads that have ended are closed by Python, see Database.close().
+filterwarnings = ["ignore:unclosed database:ResourceWarning"]
 markers = [
   "browser: needs Chromium (Playwright)",
   "contract: Schemathesis run against the whole API",

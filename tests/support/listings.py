@@ -24,7 +24,7 @@ def files(repo_id: str) -> list[RemoteFile]:
         RemoteFile(
             f["path"],
             f["size"],
-            FileHash(HashAlgo.SHA256, f["lfs"]["oid"])
+            FileHash(HashAlgo.SHA256, f["lfs"]["oid"].replace("*", ""))  # hidden in gated repos
             if "lfs" in f
             else FileHash(HashAlgo.GIT_SHA1, f["oid"]),
         )

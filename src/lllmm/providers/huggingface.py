@@ -109,6 +109,11 @@ def _error(status: int, headers: Message) -> ProviderError:
     return ProviderError(f"Hugging Face refused the request (error {status}).")
 
 
+def _sha256(text: str) -> str:
+    # Without access to a gated repo the listing holds asterisks instead of the hash.
+    return text if re.fullmatch(r"[0-9a-f]{64}", text) else ""
+
+
 class HuggingFace:
     name = "huggingface"
 
@@ -266,7 +271,7 @@ class HuggingFace:
                         continue
                     lfs = entry.get("lfs")
                     digest = (
-                        FileHash(HashAlgo.SHA256, str(lfs["oid"]))
+                        FileHash(HashAlgo.SHA256, _sha256(str(lfs["oid"])))
                         if lfs
                         else FileHash(HashAlgo.GIT_SHA1, str(entry["oid"]))
                     )

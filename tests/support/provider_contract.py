@@ -76,5 +76,6 @@ class ProviderContract:
         assert info.gated
         files = provider.list_files(gated_repo, info.commit)
         assert files
+        assert all(f.hash.value == "" or set(f.hash.value) <= set("0123456789abcdef") for f in files)
         with pytest.raises(RepoGated):
             provider.resolve_download(gated_repo, info.commit, files[0].path)
