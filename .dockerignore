@@ -1,0 +1,10 @@
+# Only what the build needs. Everything else, including local data and secrets, stays out.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!contracts/openapi.json
+!src/
+!docker/entrypoint.sh
+**/__pycache__
+**/*.pyc
