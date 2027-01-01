@@ -49,6 +49,7 @@ from lllmm.domain import (
     UnitStatus,
 )
 from lllmm.interfaces import Provider, Space, UnitRequest
+from lllmm.logs import cause, size
 from lllmm.services.activity import record
 from lllmm.services.settings import Settings
 
@@ -60,6 +61,8 @@ RETRY_DELAYS = (10.0, 60.0, 300.0, 900.0)
 """Waits between tries. The try after the last wait is the final one."""
 _SPEED_WINDOW = 5.0
 _SAVE_EVERY = 1.0
+_IN_ACTIVITY = (UnitStatus.DONE, UnitStatus.FAILED, UnitStatus.WAITING_SPACE)
+"""Status changes that come with an entry in the activity, and so in the log."""
 _NOT_OPEN = "('done', 'cancelled')"
 
 
@@ -122,6 +125,8 @@ class UnitQueue:
         self._swaps: dict[int, _Task] = {}
         self._frozen: set[int] = set()
         """Units being changed by a caller. Nothing new starts for them."""
+        self._held: str | None = None
+        """Why nothing runs, as last logged."""
         self._changes = 0
         self._retried = -1
         self._rechecked = 0.0
@@ -255,6 +260,11 @@ class UnitQueue:
             for f in files.values():
                 self._add_file(unit_id, f, 0, False)
             refresh_model(self._db, request.model_id)
+            repo = self._db.scalar("SELECT repo_id FROM models WHERE id = ?", (request.model_id,))
+        log.info(
+            "%s: %s queued. Files: %d, %s",
+            repo, request.label, len(files), size(sum(f.size for f in files.values())),
+        )  # fmt: skip
         # IDs can be used again after a model is removed. Start with an empty folder.
         self._discard(unit_id)
         return unit_id
@@ -457,7 +467,11 @@ class UnitQueue:
     def _move(self, unit_id: int, status: UnitStatus, reason: Reason | None = None) -> None:
         """The only place that changes a unit's status."""
         with self._db.tx():
-            row = self._db.one("SELECT status, model_id FROM units WHERE id = ?", (unit_id,))
+            row = self._db.one(
+                "SELECT u.status, u.model_id, u.label, m.repo_id FROM units u "
+                "JOIN models m ON m.id = u.model_id WHERE u.id = ?",
+                (unit_id,),
+            )
             if row is None:
                 return
             old = UnitStatus(row["status"])
@@ -477,6 +491,11 @@ class UnitQueue:
                     (now(), unit_id),
                 )
             refresh_model(self._db, row["model_id"])
+        if status is not old and status not in _IN_ACTIVITY:
+            log.info(
+                "%s: %s went from %s to %s%s",
+                row["repo_id"], row["label"], old, status, f". {reason.text}" if reason else "",
+            )  # fmt: skip
 
     @contextmanager
     def _durable(self) -> Generator[None]:
@@ -502,7 +521,9 @@ class UnitQueue:
                     self._cond.wait(self._tick)
 
     def _dispatch(self) -> None:
-        if hold_reason(self._db, self._storage) is not None:
+        held = hold_reason(self._db, self._storage)
+        self._log_hold(held)
+        if held is not None:
             for task in [*self._downloads.values(), *self._swaps.values()]:
                 task.stop.set()
             for unit_id in self._ids(UnitStatus.DOWNLOADING):
@@ -567,6 +588,16 @@ class UnitQueue:
         if retry and len(self._downloads) < slots:
             self._retried, self._rechecked = seen, moment
 
+    def _log_hold(self, held: Reason | None) -> None:
+        code = None if held is None else held.code
+        if code == self._held:
+            return
+        self._held = code
+        if held is None:
+            log.info("Syncs and downloads can run")
+        else:
+            log.warning("Syncs and downloads are on hold. %s", held.text)
+
     def _admit(self, unit: Any) -> bool:
         check = self._space.reserve(unit["id"])
         if check.ok:
@@ -626,6 +657,12 @@ class UnitQueue:
         store = self._storage.pinned(self._storage.require())
         # Refuse a bad path before spending hours on it.
         store.file_path(row["provider"], row["repo_id"], path)
+        have = store.part_size(task.unit_id, path)
+        log.info(
+            "%s: downloading %s, %s%s",
+            row["repo_id"], path, size(row["size"]), f", from {size(have)}" if have else "",
+        )  # fmt: skip
+        began = time.monotonic()
 
         def progress(done: int) -> None:
             moment = time.monotonic()
@@ -654,6 +691,9 @@ class UnitQueue:
             )
             # The unit got further, so earlier failures no longer count against it.
             self._db.execute("UPDATE units SET attempts = 0 WHERE id = ?", (task.unit_id,))
+        log.info(
+            "%s: %s is complete and verified, after %.1f s", row["repo_id"], path, time.monotonic() - began
+        )
 
     def _save_bytes(self, task: _Task) -> None:
         self._db.execute(
@@ -673,12 +713,18 @@ class UnitQueue:
                 if error is None or isinstance(error, InterruptedError):
                     return
                 unit = self._db.one(
-                    "SELECT u.*, m.provider FROM units u JOIN models m ON m.id = u.model_id WHERE u.id = ?",
+                    "SELECT u.*, m.provider, m.repo_id FROM units u JOIN models m ON m.id = u.model_id "
+                    "WHERE u.id = ?",
                     (task.unit_id,),
                 )
                 # Paused, cancelled or already failed: nothing more to say about it.
                 if unit is None or unit["status"] != UnitStatus.DOWNLOADING:
                     return
+                if isinstance(error, LllmmError):
+                    log.warning(
+                        "%s: downloading %s stopped. %s%s",
+                        unit["repo_id"], task.path, error.message, cause(error),
+                    )  # fmt: skip
                 self._download_error(unit, error)
             finally:
                 del self._downloads[task.unit_id, task.path]
@@ -719,6 +765,10 @@ class UnitQueue:
             "UPDATE units SET next_attempt_at = ? WHERE id = ?", (iso(stamp + wait), unit["id"])
         )
         self._move(unit["id"], UnitStatus.DOWNLOADING, reason)
+        log.warning(
+            "%s failed try %d of %d. Next try in %d seconds",
+            unit["label"], attempts, len(self._delays) + 1, wait.total_seconds(),
+        )  # fmt: skip
 
     def _fail(self, unit: Any, reason: Reason) -> None:
         for task in self._tasks_of({unit["id"]}):
