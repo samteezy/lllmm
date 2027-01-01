@@ -98,4 +98,5 @@ class DummyProvider:
             raise RepoGated("Gated: needs a token.")
         if path not in files or info.commit != commit:
             raise FileGone(f"{path} is gone.")
-        return DownloadTarget(f"https://{self.name}.test/{repo_id}/{commit}/{path}")
+        # Nothing listens on port 9, so a started queue fails at once and never leaves this machine.
+        return DownloadTarget(f"http://127.0.0.1:9/{repo_id}/{commit}/{path}")

@@ -55,7 +55,7 @@ def test_token_from_the_environment_wins(config: Config) -> None:
     app.stop()
 
 
-@pytest.mark.parametrize("folder", ["../outside", "nowhere", "link", "a\0b"])
+@pytest.mark.parametrize("folder", ["../outside", "nowhere", "link", "a\0b", "x" * 5000, "\ud800"])
 def test_refuses_folders_outside_the_share(app: Container, tmp_path: Path, folder: str) -> None:
     (tmp_path / "outside").mkdir()
     (app.config.share / "link").symlink_to(tmp_path / "outside")

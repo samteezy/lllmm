@@ -109,9 +109,14 @@ class Settings:
         share = self._config.share.resolve()
         if "\0" in relative:
             raise InvalidInput("That folder name is not valid.")
-        path = (share / relative.strip("/")).resolve()
+        try:
+            path = (share / relative.strip("/")).resolve()
+            found = path.is_dir()
+        except (OSError, UnicodeError, RuntimeError):
+            # Too long, a loop of links, or characters the file system cannot hold.
+            raise InvalidInput("That folder name is not valid.") from None
         if not path.is_relative_to(share):
             raise InvalidInput("The folder must be inside the mounted share.")
-        if not path.is_dir():
+        if not found:
             raise InvalidInput(f"There is no folder {relative or '/'} in the mounted share.")
         return path
