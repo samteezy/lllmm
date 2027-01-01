@@ -99,7 +99,7 @@ def test_a_taken_file_server_port_does_not_stop_the_app(
     config: Config, make_app: Callable[[], Container], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with socket.socket() as taken:
-        taken.bind(("0.0.0.0", 0))
+        taken.bind(("127.0.0.1", 0))
         taken.listen()
         app = dataclasses.replace(
             make_app(), config=dataclasses.replace(config, share_port=taken.getsockname()[1])
