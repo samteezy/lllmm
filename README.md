@@ -83,6 +83,11 @@ There is no limit unless you set one, in Settings under "Downloads and space":
 The limit is in Mbps (megabits per second) and is for all downloads together. 100 Mbps is 12.5 MB/s.
 Changes also apply to downloads that are running. Schedules use the time zone set with `TZ`.
 
+## Reading model cards
+
+On a model's page, "View" next to a downloaded `.md`, `.txt` or `.json` file opens it in a new tab.
+Images from other websites are loaded only when you select "Load external images" there.
+
 ## Where the files are
 
 Files keep their names and folders:

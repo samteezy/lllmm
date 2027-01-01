@@ -211,6 +211,16 @@ class FileStorage:
             return None
         return LocalFile(path, info.st_size, info.st_mtime_ns)
 
+    def read(self, provider: str, repo_id: str, path: str, limit: int) -> bytes | None:
+        if self.stat(provider, repo_id, path) is None:
+            return None
+        try:
+            handle = os.open(self.file_path(provider, repo_id, path), os.O_RDONLY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return None
+        with os.fdopen(handle, "rb") as file:
+            return file.read(limit)
+
     def exists(self, provider: str, repo_id: str, path: str) -> bool:
         """Whether anything at all, file or folder, is at this path."""
         return _lstat(self.file_path(provider, repo_id, path)) is not None

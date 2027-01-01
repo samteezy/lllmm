@@ -25,7 +25,7 @@ from lllmm.domain import (
     NotFound,
     UpstreamState,
 )
-from lllmm.interfaces import DownloadQueue, Storage
+from lllmm.interfaces import DownloadQueue, FileContent, Storage
 from lllmm.logs import technical
 from lllmm.services.activity import record
 from lllmm.services.models import like
@@ -106,6 +106,19 @@ class Files:
             if r["local_hash_algo"] == KEPT or r["local_state"] == LocalState.ABSENT
             else r["local_hash"],
         }
+
+    def read(self, model_id: int, file_id: int, limit: int) -> FileContent:
+        model = self._model(model_id)
+        path = self._rows(model_id, [file_id])[0]["path"]
+        place = (model["provider"], model["repo_id"], path)
+        try:
+            found = self._storage.stat(*place)
+            data = self._storage.read(*place, limit)
+        except OSError as error:
+            raise Conflict(f"{path} could not be read. Check its permissions.") from error
+        if found is None or data is None:
+            raise NotFound(f"{path} is not on disk.")
+        return FileContent(model["repo_id"], path, found.size, data)
 
     def _rows(self, model_id: int, file_ids: list[int]) -> list[Any]:
         """The files with these IDs, or NotFound if one of them is not this model's."""

@@ -17,7 +17,7 @@ from typing import Any
 from wsgiref.types import StartResponse, WSGIApplication, WSGIEnvironment
 
 import pytest
-from playwright.sync_api import Browser, ConsoleMessage, Locator, Page, expect, sync_playwright
+from playwright.sync_api import Browser, ConsoleMessage, Locator, Page, Route, expect, sync_playwright
 from werkzeug.serving import BaseWSGIServer, WSGIRequestHandler, make_server
 
 from lllmm.container import Container
@@ -765,3 +765,30 @@ def test_days_are_calendar_days(page: Page, serve: Serve, seeded: Container) -> 
         page.clock.set_fixed_time(moment)
         page.goto(serve(seeded) + f"/models/{model_id}")
         expect(page.locator("#model-state")).to_contain_text(text)
+
+
+def test_view_a_model_card(page: Page, serve: Serve, seeded: Container) -> None:
+    number = model_id(seeded)
+    repo = seeded.db.scalar("SELECT repo_id FROM models WHERE id = ?", (number,))
+    seeded.storage.prepare(seeded.config.share / "llm")
+    card = seeded.storage.file_path("huggingface", repo, "README.md")
+    card.parent.mkdir(parents=True)
+    card.write_text("---\nlicense: mit\n---\n# Card\n\n![chart](https://pics.example/a.png)\n")
+    asked: list[str] = []
+
+    def picture(route: Route) -> None:
+        asked.append(route.request.url)
+        route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>')
+
+    page.context.route("https://pics.example/**", picture)
+    page.goto(f"{serve(seeded)}/models/{number}")
+    with page.expect_popup() as opened:
+        page.get_by_role("link", name="View README.md").click()
+    view = opened.value
+    expect(view.get_by_role("heading", name="Card")).to_be_visible()
+    assert asked == []
+    view.get_by_role("link", name="Load external images").click()
+    expect(view.get_by_role("link", name="Load external images")).to_have_count(0)
+    image = view.get_by_role("img", name="chart")
+    expect(image).to_have_js_property("naturalWidth", 9)
+    assert asked == ["https://pics.example/a.png"]

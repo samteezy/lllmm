@@ -121,6 +121,9 @@
                 <button type="button" data-action="overwrite" data-ids="{{ f.id }}">Overwrite</button>
                 <button type="button" data-action="resolve" data-how="keep_local" data-ids="{{ f.id }}">Keep mine</button>
               {% endif %}
+              {% if f.local_bytes is not none and f.path is viewable %}
+                <a class="button" href="{{ url_for('pages.view', model_id=model.id, file_id=f.id) }}" target="_blank" rel="noopener" aria-label="View {{ f.path }}">View</a>
+              {% endif %}
               {% if f.local_bytes is not none %}
                 <button type="button" data-action="delete-file" data-id="{{ f.id }}" data-path="{{ f.path }}" data-freed="{{ f.local_bytes|size }}"{% if not f.upstream %} data-gone{% endif %}>Delete</button>
               {% elif not f.blocked %}

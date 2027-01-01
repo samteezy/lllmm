@@ -6,7 +6,7 @@ readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
-dependencies = ["flask>=3.1,<4", "waitress>=3.0,<4"]
+dependencies = ["flask>=3.1,<4", "markdown-it-py>=3,<5", "nh3>=0.2.18,<1", "waitress>=3.0,<4"]
 
 [project.scripts]
 lllmm = "lllmm.main:main"

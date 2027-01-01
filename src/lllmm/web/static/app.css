@@ -124,7 +124,8 @@ td.status { max-width: 0; width: 20%; min-width: 140px; }
 .quants { max-width: 150px; }
 .models td:not(.status), .files td:not(.status) { white-space: nowrap; }
 .actions { text-align: right; white-space: nowrap; }
-.actions button { font-size: 12.5px; min-height: 26px; padding: 1px 8px; }
+.actions button, .actions .button { font-size: 12.5px; min-height: 26px; padding: 1px 8px; }
+.actions .button { line-height: 22px; }
 
 .state { display: inline-block; white-space: nowrap; font-weight: 600; font-size: 12.5px; }
 .state-up_to_date { color: var(--good); }
@@ -243,3 +244,17 @@ dialog p { white-space: pre-line; overflow-wrap: anywhere; }
 [data-form="login"] button { align-self: flex-start; }
 pre { background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 8px 12px; overflow-x: auto; }
 pre code { overflow-wrap: normal; }
+
+.banner-action { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.view { max-width: 980px; }
+.view .crumb { overflow-wrap: anywhere; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.view pre { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 10px 0; overflow-x: auto; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.view > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.markdown { font-size: 15px; line-height: 1.6; overflow-wrap: break-word; }
+.markdown h1 { font-size: 24px; margin: 24px 0 12px; }
+.markdown h2 { font-size: 20px; }
+.markdown h3 { font-size: 17px; }
+.markdown img { max-width: 100%; }
+.markdown table { display: block; width: max-content; max-width: 100%; overflow-x: auto; margin: 12px 0; }
+.markdown blockquote { margin: 12px 0; padding-left: 14px; border-left: 3px solid var(--line); color: var(--dim); }
+.markdown hr { border: 0; border-top: 1px solid var(--line); margin: 20px 0; }
