@@ -5,6 +5,9 @@
 !README.md
 !LICENSE
 !contracts/openapi.json
+!docs/user-guide.md
+!docs/installation.md
+!docs/images/
 !src/
 !docker/entrypoint.sh
 **/__pycache__

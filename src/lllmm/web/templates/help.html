@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ guide.title }}{% endblock %}
+{% block main %}
+<div class="view">
+  <nav class="guides" aria-label="Guides">
+    {% for key, other in guides.items() %}
+      <a href="{{ url_for('pages.help', name=key or none) }}"{% if key == name %} aria-current="page"{% endif %}>{{ other.title }}</a>
+    {% endfor %}
+  </nav>
+  <article class="markdown">{{ guide.html }}</article>
+</div>
+{% endblock %}

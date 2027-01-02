@@ -151,6 +151,19 @@ except urllib.error.HTTPError as error:
     stop(app)
 
 
+def help_is_in_the_image(models: Path) -> None:
+    app = start(volume(), f"{models}:/models")
+    script = """
+import sys, urllib.request as u
+for path in sys.argv[1:]:
+    answer = u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:8484' + path, timeout=5)
+    print(answer.status, answer.headers.get_content_type())
+"""
+    answer = docker("exec", app, "python", "-c", script, "/help", "/help/installation", "/help/images/setup.png")
+    assert answer.splitlines() == ["200 text/html", "200 text/html", "200 image/png"], answer
+    stop(app)
+
+
 def ids_of_the_folder(_: Path) -> None:
     share = volume()
     in_volume(share, "touch /config/keep && chown 1026:100 /config && chmod 755 /config")
@@ -226,8 +239,8 @@ def main() -> None:
         before = snapshot(models)
         try:
             for step in (
-                default_ids_stop_and_restart, serves_files_on_its_own_port, ids_of_the_folder, chosen_ids, unwritable_models,
-                root_and_other_users,
+                default_ids_stop_and_restart, serves_files_on_its_own_port, help_is_in_the_image, ids_of_the_folder,
+                chosen_ids, unwritable_models, root_and_other_users,
             ):  # fmt: skip
                 step(models)
                 assert snapshot(models) == before, f"The model folder changed during {step.__name__}."

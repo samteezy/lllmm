@@ -14,6 +14,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project --no-cache
 COPY README.md LICENSE ./
 COPY contracts/openapi.json contracts/
+COPY docs/ docs/
 COPY src/ src/
 RUN uv sync --locked --no-dev --no-editable --no-cache
 

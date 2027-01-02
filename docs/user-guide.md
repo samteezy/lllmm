@@ -35,6 +35,7 @@ Gated and private repos need a [Hugging Face token](installation.md#password-and
 - **Activity** is the history. Filter it by level or event, or select a model to see only that one.
 - **Settings** holds everything you chose at setup, and the schedules, the speed limit, the Hugging Face
   token and file serving.
+- **Help** shows this guide and the installation guide, as they were for the version you run.
 
 ![Part of the Settings page, with the schedules, the speed limit and the quota](images/settings.png)
 

@@ -17,6 +17,7 @@
 | An environment variable, port or volume | `docker-compose.yml`, and the options table in `docs/installation.md` |
 | The setup page | "First setup" in `docs/installation.md` |
 | A setting, or its default | Its section in `docs/user-guide.md` |
+| A new guide for users | `_FILES` in `src/lllmm/web/guides.py`, `pyproject.toml`, `.dockerignore`, and the list in `README.md` |
 | A page, button, status or behavior | The section in `docs/user-guide.md` that names it |
 | An MCP tool | The tools table in `docs/user-guide.md` |
 | A log message, or the entrypoint | "Logs" or "Permission errors" in `docs/installation.md` |
@@ -33,6 +34,9 @@
 - Use short sentences and plain words. Say what the reader should do, and what happens then.
 - Use examples that fit any host: `SERVER`, `owner/repo`, `lllmm.example.com`. Do not write for one brand of
   NAS.
+- The installation guide and the user guide are also shown on the Help page of the app, by
+  `src/lllmm/web/guides.py`. Use plain Markdown in them, because raw HTML is shown as text. Link to other
+  files with relative paths. `tests/unit/test_guides.py` checks the links, anchors and images.
 - If you rename a heading, search for links to its anchor. Add new sections of the user guide to the list at
   its top.
 - If a screenshot in `docs/images/` no longer matches the page, replace it under the same name. If you
