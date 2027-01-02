@@ -14,15 +14,6 @@ keeps them current. It runs in Docker on a NAS, a home server or any other machi
 - Serves the files to other machines on your network, if you turn that on.
 - Has a web page, an API, and an MCP server for AI agents.
 
-## What it does not do
-
-- It does not run, test, chat with or benchmark models.
-- It does not convert, quantize or merge files, and does not apply LoRA adapters.
-- It does not search Hugging Face or recommend models.
-- It does not upload. Serving the files to other machines is optional, and read-only.
-- It does not mirror datasets or sources other than Hugging Face.
-- It sends no notifications outside the web page.
-
 ## Documentation
 
 - [Installation and setup](docs/installation.md): start the container, go through the first setup,
