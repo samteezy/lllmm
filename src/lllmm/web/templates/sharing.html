@@ -12,7 +12,7 @@
       <p>Serving files is <strong>{{ "on" if sharing.enabled else "off" }}</strong>. {{ "There is no key, so nobody can download." if not sharing["keys"] }}</p>
       {% for text in sharing.warnings %}<p class="warning">{{ text }}</p>{% endfor %}
       {% if seen == sharing.gateway %}
-        <p class="warning">The app sees your address as {{ seen }}, which is its own gateway and probably not your computer. Docker, or a reverse proxy, may be hiding the real addresses. If it does the same for other machines, the list below cannot tell them apart. The README explains what to do.</p>
+        <p class="warning">The app sees your address as {{ seen }}, which is its own gateway and probably not your computer. Docker, or a reverse proxy, may be hiding the real addresses. If it does the same for other machines, the list below cannot tell them apart. <a href="{{ url_for('pages.help') }}#allowed-addresses">What to do about it</a></p>
       {% else %}
         <p class="hint">The app sees your address as {{ seen }}.</p>
       {% endif %}

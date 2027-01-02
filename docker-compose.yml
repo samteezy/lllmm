@@ -1,4 +1,4 @@
-# Create the config and models folders before the first start. See README.md.
+# Create the config and models folders before the first start. See docs/installation.md.
 services:
   lllmm:
     image: ghcr.io/samteezy/lllmm:latest

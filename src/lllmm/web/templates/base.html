@@ -14,7 +14,7 @@
     <span class="brand">LLLMM</span>
     {% if status is defined %}
     <nav aria-label="Main">
-      {% for endpoint, label in [("pages.models", "Models"), ("pages.downloads", "Downloads"), ("pages.activity", "Activity"), ("pages.settings", "Settings")] %}
+      {% for endpoint, label in [("pages.models", "Models"), ("pages.downloads", "Downloads"), ("pages.activity", "Activity"), ("pages.settings", "Settings"), ("pages.help", "Help")] %}
         <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint or (endpoint == "pages.models" and request.endpoint == "pages.model") or (endpoint == "pages.settings" and request.endpoint == "pages.sharing") %} aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>

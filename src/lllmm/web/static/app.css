@@ -250,6 +250,8 @@ pre code { overflow-wrap: normal; }
 .view .crumb { overflow-wrap: anywhere; padding-bottom: 8px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
 .view pre { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; margin: 10px 0; overflow-x: auto; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .view > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.guides { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.guides a[aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
 .markdown { font-size: 15px; line-height: 1.6; overflow-wrap: break-word; }
 .markdown h1 { font-size: 24px; margin: 24px 0 12px; }
 .markdown h2 { font-size: 20px; }

@@ -1,6 +1,6 @@
 [project]
 name = "lllmm"
-version = "0.3.0"
+version = "0.3.1"
 description = "Light LLM Mirror: keeps local copies of chosen Hugging Face models and keeps them current."
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -28,7 +28,13 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/lllmm"]
-force-include = { "contracts/openapi.json" = "lllmm/openapi.json" }
+
+[tool.hatch.build.targets.wheel.force-include]
+"contracts/openapi.json" = "lllmm/openapi.json"
+# Shown on the Help page.
+"docs/user-guide.md" = "lllmm/docs/user-guide.md"
+"docs/installation.md" = "lllmm/docs/installation.md"
+"docs/images" = "lllmm/docs/images"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

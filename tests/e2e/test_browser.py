@@ -732,10 +732,24 @@ def test_login(page: Page, serve: Serve, app: Container) -> None:
     expect(page).to_have_url(re.compile("/login"))
 
 
+def test_help(page: Page, serve: Serve, make_app: Callable[[], Container]) -> None:
+    url = serve(make_app())
+    page.goto(url)
+    expect(page).to_have_url(url + "/setup")
+    page.get_by_role("link", name="Help", exact=True).click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("User guide")
+    page.get_by_role("link", name="Hugging Face token").click()
+    expect(page).to_have_url(url + "/help/installation#password-and-token")
+    expect(page.get_by_role("heading", name="Password and token")).to_be_in_viewport()
+    picture = page.get_by_role("img", name=re.compile("The setup page"))
+    assert picture.evaluate("image => image.decode().then(() => image.naturalWidth)") > 0
+
+
 def test_phone_width_does_not_scroll_sideways(page: Page, serve: Serve, seeded: Container) -> None:
     url = serve(seeded)
     page.set_viewport_size({"width": 390, "height": 780})
-    for path in ("/models", f"/models/{model_id(seeded)}", "/downloads", "/activity", "/settings", "/settings/sharing"):
+    for path in ("/models", f"/models/{model_id(seeded)}", "/downloads", "/activity", "/settings", "/settings/sharing",
+                 "/help", "/help/installation"):
         page.goto(url + path)
         assert page.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 0, path
 

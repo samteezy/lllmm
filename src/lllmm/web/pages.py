@@ -6,7 +6,7 @@ import re
 from typing import Any, cast
 from urllib.parse import urlencode
 
-from flask import Blueprint, Flask, g, redirect, render_template, request, url_for
+from flask import Blueprint, Flask, g, redirect, render_template, request, send_from_directory, url_for
 from werkzeug.wrappers import Response
 
 from lllmm import dto
@@ -16,7 +16,7 @@ from lllmm.api.status import build_status
 from lllmm.api.validator import Contract
 from lllmm.container import Container
 from lllmm.domain import NotFound
-from lllmm.web import viewer
+from lllmm.web import guides, viewer
 
 PAGE_SIZES = (25, 50, 100)
 COMMON_QUANTS = (
@@ -45,6 +45,7 @@ class Pages:
         self.app = app
         self.contract = contract
         self.auth = auth
+        self.guides = guides.load()
 
     # Helpers
 
@@ -245,6 +246,16 @@ class Pages:
             host=re.sub(r":[0-9]+$", "", request.host),
         )
 
+    def help(self, name: str = "") -> str:
+        """Also there before setup is finished, when it is needed most."""
+        guide = self.guides.get(name)
+        if guide is None:
+            raise NotFound("There is no such guide.")
+        return self.render("help.html", guide=guide, guides=self.guides, name=name)
+
+    def help_image(self, file: str) -> Response:
+        return send_from_directory(guides.folder() / "images", file)
+
 
 def _with_args(**changes: object) -> str:
     """This page's address with some of the query changed. None removes."""
@@ -272,6 +283,9 @@ def register(app: Flask, container: Container, contract: Contract, auth: Auth) -
         ("/activity", views.activity),
         ("/settings", views.settings),
         ("/settings/sharing", views.sharing),
+        ("/help", views.help),
+        ("/help/<name>", views.help),
+        ("/help/images/<file>", views.help_image),
     ):
         pages.add_url_rule(rule, view_func=view)
     app.register_blueprint(pages)
