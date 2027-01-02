@@ -11,8 +11,8 @@ keeps them current. It runs in Docker on a NAS, a home server or any other machi
 - Verifies the hash of every file before it replaces an old one.
 - Keeps your copy when a file or repo is removed on Hugging Face.
 - Downloads only the quants and files you want, within a storage quota and a speed limit.
-- Serves the files to other machines on your network, if you turn that on.
-- Has a web page, an API, and an MCP server for AI agents.
+- Serves the files to other machines on your network with a HuggingFace-compatible endpoint.
+- Has a user-friendly web page, an API, and an MCP server for AI agents.
 
 ## Documentation
 
